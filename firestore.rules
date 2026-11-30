@@ -1,0 +1,707 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Safety Net: Global default-deny rule
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Identity & Validation Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPrimaryAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'abhaykumaryadav16102005@gmail.com' ||
+        request.auth.token.email == 'abhaykumar21022008@gmail.com'
+      );
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list &&
+        listVal.size() <= maxLen &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 240));
+    }
+
+    // Entity Validation Blueprints
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'brandName', 'brandSubtitle', 'heroHeadline', 'heroSubtitleHi', 'heroSubtitleEn',
+          'helplinePhone', 'whatsappNumber', 'supportEmail', 'premiumPlanPrice',
+          'homeTopBannerMode', 'categories', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brandName', 'brandSubtitle', 'heroHeadline', 'heroSubtitleHi', 'heroSubtitleEn',
+          'helplinePhone', 'whatsappNumber', 'supportEmail', 'premiumPlanPrice', 'upiId',
+          'homeTopBannerMode', 'categories', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidStr(data.brandName, 1, 120) &&
+        isValidStr(data.brandSubtitle, 0, 160) &&
+        isValidStr(data.heroHeadline, 1, 240) &&
+        isValidStr(data.heroSubtitleHi, 0, 400) &&
+        isValidStr(data.heroSubtitleEn, 0, 400) &&
+        isValidStr(data.helplinePhone, 0, 40) &&
+        isValidStr(data.whatsappNumber, 0, 40) &&
+        isValidStr(data.supportEmail, 0, 160) &&
+        data.premiumPlanPrice is number &&
+        data.premiumPlanPrice >= 0 &&
+        data.premiumPlanPrice <= 1000000 &&
+        isValidOptStr(data, 'upiId', 120) &&
+        data.homeTopBannerMode in ['course', 'result'] &&
+        isValidStringList(data.categories, 50) &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidHeroCourseSlide(data) {
+      return data.keys().hasAll([
+          'id', 'order', 'badgeHi', 'badgeEn', 'titleHi', 'titleEn',
+          'subtitleHi', 'subtitleEn', 'ctaLabelHi', 'ctaLabelEn',
+          'targetCourseId', 'targetRoute', 'imageUrl', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'order', 'badgeHi', 'badgeEn', 'titleHi', 'titleEn',
+          'subtitleHi', 'subtitleEn', 'ctaLabelHi', 'ctaLabelEn',
+          'targetCourseId', 'targetRoute', 'imageUrl', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.order is number &&
+        isValidStr(data.badgeHi, 0, 120) &&
+        isValidStr(data.badgeEn, 0, 120) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.subtitleHi, 0, 400) &&
+        isValidStr(data.subtitleEn, 0, 400) &&
+        isValidStr(data.ctaLabelHi, 1, 80) &&
+        isValidStr(data.ctaLabelEn, 1, 80) &&
+        isValidStr(data.targetCourseId, 0, 128) &&
+        isValidStr(data.targetRoute, 1, 40) &&
+        isValidStr(data.imageUrl, 0, 900000) &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidTopperPosterSlide(data) {
+      return data.keys().hasAll([
+          'id', 'order', 'rankLabel', 'studentName', 'marksLabel',
+          'examCategory', 'imageUrl', 'showCaptionOverlay', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'order', 'rankLabel', 'studentName', 'marksLabel',
+          'examCategory', 'imageUrl', 'imageFileName', 'showCaptionOverlay',
+          'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.order is number &&
+        isValidStr(data.rankLabel, 0, 120) &&
+        isValidStr(data.studentName, 0, 160) &&
+        isValidStr(data.marksLabel, 0, 80) &&
+        isValidStr(data.examCategory, 0, 120) &&
+        isValidStr(data.imageUrl, 0, 900000) &&
+        isValidOptStr(data, 'imageFileName', 260) &&
+        data.showCaptionOverlay is bool &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidOfflineExamResult(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'examCategory', 'examDate',
+          'uploadedAt', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'studentName', 'rollNumber', 'fatherName', 'division', 'subjectMarks',
+          'answerPaperUrl', 'answerPaperFileName', 'answerPaperType',
+          'titleHi', 'titleEn', 'examCategory', 'examDate', 'batchOrCenter',
+          'description', 'pdfUrl', 'pdfFileName', 'photoUrl', 'photoFileName',
+          'uploadedBy', 'uploadedAt', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidOptStr(data, 'studentName', 160) &&
+        isValidOptStr(data, 'rollNumber', 80) &&
+        isValidOptStr(data, 'fatherName', 160) &&
+        isValidOptStr(data, 'division', 80) &&
+        (!('subjectMarks' in data) || (
+          data.subjectMarks is list &&
+          data.subjectMarks.size() <= 20 &&
+          (data.subjectMarks.size() == 0 || data.subjectMarks[0] is map)
+        )) &&
+        isValidOptStr(data, 'answerPaperUrl', 900000) &&
+        isValidOptStr(data, 'answerPaperFileName', 260) &&
+        (!('answerPaperType' in data) || data.answerPaperType in ['image', 'pdf']) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.examCategory, 1, 100) &&
+        isValidStr(data.examDate, 1, 80) &&
+        isValidOptStr(data, 'batchOrCenter', 160) &&
+        isValidOptStr(data, 'description', 1000) &&
+        isValidOptStr(data, 'pdfUrl', 900000) &&
+        isValidOptStr(data, 'pdfFileName', 260) &&
+        isValidOptStr(data, 'photoUrl', 900000) &&
+        isValidOptStr(data, 'photoFileName', 260) &&
+        isValidOptStr(data, 'uploadedBy', 120) &&
+        isValidStr(data.uploadedAt, 1, 80) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'subtitleHi', 'subtitleEn', 'examCategory',
+          'instructor', 'duration', 'lecturesCount', 'testsCount', 'feeInr',
+          'originalFeeInr', 'enrolled', 'startDate', 'medium', 'accentColor',
+          'syllabusHighlights', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'titleHi', 'titleEn', 'subtitleHi', 'subtitleEn', 'examCategory',
+          'instructor', 'duration', 'lecturesCount', 'testsCount', 'feeInr',
+          'originalFeeInr', 'enrolled', 'startDate', 'medium', 'accentColor',
+          'syllabusHighlights', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.subtitleHi, 0, 400) &&
+        isValidStr(data.subtitleEn, 0, 400) &&
+        isValidStr(data.examCategory, 1, 100) &&
+        isValidStr(data.instructor, 1, 120) &&
+        isValidStr(data.duration, 1, 80) &&
+        data.lecturesCount is number &&
+        data.testsCount is number &&
+        data.feeInr is number &&
+        data.originalFeeInr is number &&
+        data.enrolled is bool &&
+        isValidStr(data.startDate, 0, 80) &&
+        isValidStr(data.medium, 0, 80) &&
+        isValidStr(data.accentColor, 0, 40) &&
+        isValidStringList(data.syllabusHighlights, 30) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidRecordedClass(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'courseCategory', 'subject', 'instructor',
+          'durationLabel', 'durationMins', 'uploadDate', 'watchedPercent',
+          'bookmarked', 'summaryPoints', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'titleHi', 'titleEn', 'courseCategory', 'subject', 'instructor',
+          'durationLabel', 'durationMins', 'uploadDate', 'watchedPercent',
+          'bookmarked', 'summaryPoints', 'videoUrl', 'videoFileName',
+          'thumbnailUrl', 'description', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.courseCategory, 1, 100) &&
+        isValidStr(data.subject, 1, 100) &&
+        isValidStr(data.instructor, 1, 120) &&
+        isValidStr(data.durationLabel, 1, 40) &&
+        data.durationMins is number &&
+        isValidStr(data.uploadDate, 1, 80) &&
+        data.watchedPercent is number &&
+        data.bookmarked is bool &&
+        isValidStringList(data.summaryPoints, 20) &&
+        isValidOptStr(data, 'videoUrl', 900000) &&
+        isValidOptStr(data, 'videoFileName', 260) &&
+        isValidOptStr(data, 'thumbnailUrl', 900000) &&
+        isValidOptStr(data, 'description', 1500) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidStudyNote(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'subject', 'noteType', 'examCategory',
+          'pages', 'sizeMb', 'updatedAtLabel', 'author', 'previewText',
+          'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'titleHi', 'titleEn', 'subject', 'noteType', 'examCategory',
+          'pages', 'sizeMb', 'updatedAtLabel', 'author', 'previewText',
+          'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.subject, 1, 100) &&
+        data.noteType in ['Notes', 'PDF', 'PYQ'] &&
+        isValidStr(data.examCategory, 1, 100) &&
+        data.pages is number &&
+        isValidStr(data.sizeMb, 1, 40) &&
+        isValidStr(data.updatedAtLabel, 1, 80) &&
+        isValidStr(data.author, 1, 120) &&
+        isValidStr(data.previewText, 0, 2000) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidLiveSession(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'instructor', 'subject', 'examCategory',
+          'timeSlot', 'dateLabel', 'status', 'reminderSet', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'titleHi', 'titleEn', 'instructor', 'subject', 'examCategory',
+          'timeSlot', 'dateLabel', 'status', 'viewersCount', 'reminderSet',
+          'streamUrl', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.instructor, 1, 120) &&
+        isValidStr(data.subject, 1, 100) &&
+        isValidStr(data.examCategory, 1, 100) &&
+        isValidStr(data.timeSlot, 1, 80) &&
+        isValidStr(data.dateLabel, 1, 80) &&
+        data.status in ['live', 'upcoming', 'completed'] &&
+        (!('viewersCount' in data) || data.viewersCount is number) &&
+        data.reminderSet is bool &&
+        isValidOptStr(data, 'streamUrl', 1000) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidTestSeries(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'subtitleHi', 'subtitleEn', 'testType',
+          'examCategory', 'durationMins', 'totalMarks', 'negativeMarking',
+          'questions', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'titleHi', 'titleEn', 'subtitleHi', 'subtitleEn', 'testType',
+          'examCategory', 'durationMins', 'totalMarks', 'negativeMarking',
+          'questions', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.subtitleHi, 0, 400) &&
+        isValidStr(data.subtitleEn, 0, 400) &&
+        isValidStr(data.testType, 1, 80) &&
+        isValidStr(data.examCategory, 1, 100) &&
+        data.durationMins is number &&
+        data.totalMarks is number &&
+        isValidStr(data.negativeMarking, 0, 80) &&
+        data.questions is list &&
+        data.questions.size() <= 150 &&
+        (data.questions.size() == 0 || data.questions[0] is map) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidMcqQuestion(data) {
+      return data.keys().hasAll([
+          'id', 'questionHi', 'questionEn', 'options', 'correctIndex',
+          'explanationHi', 'explanationEn', 'subject', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'questionHi', 'questionEn', 'options', 'correctIndex',
+          'explanationHi', 'explanationEn', 'subject', 'examCategory',
+          'quizDate', 'difficulty', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.questionHi, 1, 1000) &&
+        isValidStr(data.questionEn, 1, 1000) &&
+        data.options is list &&
+        data.options.size() >= 2 &&
+        data.options.size() <= 6 &&
+        data.options[0] is map &&
+        data.correctIndex is number &&
+        isValidStr(data.explanationHi, 0, 1200) &&
+        isValidStr(data.explanationEn, 0, 1200) &&
+        isValidStr(data.subject, 1, 100) &&
+        isValidOptStr(data, 'examCategory', 100) &&
+        isValidOptStr(data, 'quizDate', 40) &&
+        (!('difficulty' in data) || data.difficulty in ['Easy', 'Medium', 'Hard']) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidHomeworkItem(data) {
+      return data.keys().hasAll([
+          'id', 'itemType', 'titleHi', 'titleEn', 'subject', 'instructor',
+          'dueDate', 'status', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'itemType', 'titleHi', 'titleEn', 'subject', 'instructor',
+          'dueDate', 'status', 'submissionText', 'attachedFileName',
+          'gradeNote', 'marks', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.itemType in ['Homework', 'Assignment'] &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        isValidStr(data.subject, 1, 100) &&
+        isValidStr(data.instructor, 1, 120) &&
+        isValidStr(data.dueDate, 1, 80) &&
+        data.status in ['pending', 'submitted', 'graded'] &&
+        isValidOptStr(data, 'submissionText', 4000) &&
+        isValidOptStr(data, 'attachedFileName', 260) &&
+        isValidOptStr(data, 'gradeNote', 500) &&
+        isValidOptStr(data, 'marks', 60) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidNoticeItem(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'category', 'date', 'pinned',
+          'bodyHi', 'bodyEn', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'titleHi', 'titleEn', 'category', 'date', 'pinned',
+          'bodyHi', 'bodyEn', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.titleHi, 1, 240) &&
+        isValidStr(data.titleEn, 1, 240) &&
+        data.category in ['Exam Alert', 'Batch Schedule', 'Scholarship', 'Holiday'] &&
+        isValidStr(data.date, 1, 80) &&
+        data.pinned is bool &&
+        isValidStr(data.bodyHi, 0, 3000) &&
+        isValidStr(data.bodyEn, 0, 3000) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidNotificationItem(data) {
+      return data.keys().hasAll([
+          'id', 'titleHi', 'titleEn', 'timeAgo', 'category', 'read',
+          'targetRoute', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'titleHi', 'titleEn', 'timeAgo', 'category', 'read',
+          'targetRoute', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.titleHi, 1, 300) &&
+        isValidStr(data.titleEn, 1, 300) &&
+        isValidStr(data.timeAgo, 1, 80) &&
+        data.category in ['Class', 'Test', 'Fee', 'Notice'] &&
+        data.read is bool &&
+        isValidStr(data.targetRoute, 1, 40) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidExamResult(data) {
+      return data.keys().hasAll([
+          'id', 'testId', 'testTitle', 'date', 'score', 'totalMarks',
+          'correctCount', 'wrongCount', 'skippedCount', 'rank',
+          'totalParticipants', 'accuracyPercent', 'subjectBreakdown',
+          'order', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'testId', 'testTitle', 'date', 'score', 'totalMarks',
+          'correctCount', 'wrongCount', 'skippedCount', 'rank',
+          'totalParticipants', 'accuracyPercent', 'subjectBreakdown',
+          'ownerUid', 'order', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.testId, 1, 128) &&
+        isValidStr(data.testTitle, 1, 240) &&
+        isValidStr(data.date, 1, 80) &&
+        data.score is number &&
+        data.totalMarks is number &&
+        data.correctCount is number &&
+        data.wrongCount is number &&
+        data.skippedCount is number &&
+        data.rank is number &&
+        data.totalParticipants is number &&
+        data.accuracyPercent is number &&
+        data.subjectBreakdown is list &&
+        data.subjectBreakdown.size() <= 20 &&
+        (data.subjectBreakdown.size() == 0 || data.subjectBreakdown[0] is map) &&
+        isValidOptStr(data, 'ownerUid', 128) &&
+        data.order is number &&
+        data.isPublic == true &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidManagedUser(data) {
+      return data.keys().hasAll([
+          'id', 'rollNumber', 'name', 'role', 'batch', 'feeStatus', 'active', 'order', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'rollNumber', 'name', 'role', 'batch', 'feeStatus', 'active', 'order', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.rollNumber, 1, 80) &&
+        isValidStr(data.name, 1, 160) &&
+        data.role in ['Student', 'Teacher'] &&
+        isValidStr(data.batch, 1, 160) &&
+        data.feeStatus in ['Paid', 'Pending'] &&
+        data.active is bool &&
+        data.order is number &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'id', 'transactionId', 'receiptNo', 'studentName', 'rollNumber',
+          'courseId', 'courseTitle', 'examCategory', 'amountInr',
+          'paymentMethod', 'paidAt', 'status', 'order', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'transactionId', 'receiptNo', 'studentName', 'rollNumber',
+          'studentPhone', 'courseId', 'courseTitle', 'examCategory', 'amountInr',
+          'paymentMethod', 'paymentAccountHint', 'paidAt', 'status', 'notes',
+          'ownerUid', 'order', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.transactionId, 1, 120) &&
+        isValidStr(data.receiptNo, 1, 120) &&
+        isValidStr(data.studentName, 1, 160) &&
+        isValidStr(data.rollNumber, 1, 80) &&
+        isValidOptStr(data, 'studentPhone', 40) &&
+        isValidStr(data.courseId, 1, 128) &&
+        isValidStr(data.courseTitle, 1, 240) &&
+        isValidStr(data.examCategory, 1, 100) &&
+        data.amountInr is number &&
+        data.paymentMethod in ['UPI', 'Card', 'Netbanking', 'Cash / Offline'] &&
+        isValidOptStr(data, 'paymentAccountHint', 120) &&
+        isValidStr(data.paidAt, 1, 80) &&
+        data.status in ['Paid', 'Pending', 'Refunded'] &&
+        isValidOptStr(data, 'notes', 500) &&
+        isValidOptStr(data, 'ownerUid', 128) &&
+        data.order is number &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'id', 'subject', 'category', 'message', 'createdAt', 'status', 'order', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'subject', 'category', 'message', 'createdAt', 'status', 'ownerUid', 'order', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.subject, 1, 240) &&
+        isValidStr(data.category, 1, 100) &&
+        isValidStr(data.message, 1, 3000) &&
+        isValidStr(data.createdAt, 1, 80) &&
+        data.status in ['Open', 'Resolved'] &&
+        isValidOptStr(data, 'ownerUid', 128) &&
+        data.order is number &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'addedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'addedBy', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidStr(data.email, 3, 160) &&
+        isValidStr(data.addedBy, 3, 160) &&
+        data.updatedAt == request.time;
+    }
+
+    // Collection Rules
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isSignedIn() && request.auth.uid == userId)) && (resource == null || existing().uid == userId);
+      allow list: if isPrimaryAdmin();
+      allow create, update: if isPrimaryAdmin() && isValidId(userId) && isValidAdminUser(incoming()) && incoming().uid == userId;
+      allow delete: if isPrimaryAdmin() && isValidId(userId);
+    }
+
+    match /academy_settings/{settingId} {
+      allow get: if isValidId(settingId) && (resource == null || existing().isPublic == true);
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(settingId) && settingId == 'main' && isValidAppSettings(incoming());
+      allow update: if isValidId(settingId) && isValidAppSettings(incoming()) && isAdmin() && settingId == 'main';
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /hero_slides/{slideId} {
+      allow get: if isValidId(slideId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(slideId) && isValidHeroCourseSlide(incoming()) && incoming().id == slideId;
+      allow update: if isValidId(slideId) && isValidHeroCourseSlide(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(slideId);
+    }
+
+    match /topper_posters/{posterId} {
+      allow get: if isValidId(posterId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(posterId) && isValidTopperPosterSlide(incoming()) && incoming().id == posterId;
+      allow update: if isValidId(posterId) && isValidTopperPosterSlide(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(posterId);
+    }
+
+    match /offline_results/{resultId} {
+      allow get: if isValidId(resultId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(resultId) && isValidOfflineExamResult(incoming()) && incoming().id == resultId;
+      allow update: if isValidId(resultId) && isValidOfflineExamResult(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(resultId);
+    }
+
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(courseId) && isValidCourse(incoming()) && incoming().id == courseId;
+      allow update: if isValidId(courseId) && isValidCourse(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(courseId);
+    }
+
+    match /classes/{classId} {
+      allow get: if isValidId(classId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(classId) && isValidRecordedClass(incoming()) && incoming().id == classId;
+      allow update: if isValidId(classId) && isValidRecordedClass(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    match /notes/{noteId} {
+      allow get: if isValidId(noteId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(noteId) && isValidStudyNote(incoming()) && incoming().id == noteId;
+      allow update: if isValidId(noteId) && isValidStudyNote(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(noteId);
+    }
+
+    match /live_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(sessionId) && isValidLiveSession(incoming()) && incoming().id == sessionId;
+      allow update: if isValidId(sessionId) && isValidLiveSession(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    match /tests/{testId} {
+      allow get: if isValidId(testId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(testId) && isValidTestSeries(incoming()) && incoming().id == testId;
+      allow update: if isValidId(testId) && isValidTestSeries(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(testId);
+    }
+
+    match /quiz_questions/{questionId} {
+      allow get: if isValidId(questionId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(questionId) && isValidMcqQuestion(incoming()) && incoming().id == questionId;
+      allow update: if isValidId(questionId) && isValidMcqQuestion(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(questionId);
+    }
+
+    match /homework/{homeworkId} {
+      allow get: if isValidId(homeworkId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(homeworkId) && isValidHomeworkItem(incoming()) && incoming().id == homeworkId;
+      allow update: if isValidId(homeworkId) && isValidHomeworkItem(incoming()) && incoming().id == existing().id && (
+        isAdmin() ||
+        (
+          isVerifiedUser() &&
+          existing().status == 'pending' &&
+          incoming().status == 'submitted' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'submissionText', 'attachedFileName', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(homeworkId);
+    }
+
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(noticeId) && isValidNoticeItem(incoming()) && incoming().id == noticeId;
+      allow update: if isValidId(noticeId) && isValidNoticeItem(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(noticeId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(notificationId) && isValidNotificationItem(incoming()) && incoming().id == notificationId;
+      allow update: if isValidId(notificationId) && isValidNotificationItem(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /exam_results/{resultId} {
+      allow get: if isValidId(resultId) && (existing().isPublic == true || isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if existing().isPublic == true || isPrimaryAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(resultId) && isValidExamResult(incoming()) && incoming().id == resultId && (
+        isAdmin() ||
+        (isVerifiedUser() && ('ownerUid' in incoming()) && incoming().ownerUid == request.auth.uid)
+      );
+      allow update: if isValidId(resultId) && isValidExamResult(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(resultId);
+    }
+
+    // PII & Restricted Collections
+    match /managed_users/{userId} {
+      allow get: if isValidId(userId) && isAdmin();
+      allow list: if isPrimaryAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidManagedUser(incoming()) && incoming().id == userId;
+      allow update: if isValidId(userId) && isValidManagedUser(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isPrimaryAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(paymentId) && isValidPaymentRecord(incoming()) && incoming().id == paymentId && (
+        isAdmin() ||
+        (isVerifiedUser() && ('ownerUid' in incoming()) && incoming().ownerUid == request.auth.uid)
+      );
+      allow update: if isValidId(paymentId) && isValidPaymentRecord(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isPrimaryAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(ticketId) && isValidSupportTicket(incoming()) && incoming().id == ticketId && (
+        isAdmin() ||
+        (isVerifiedUser() && ('ownerUid' in incoming()) && incoming().ownerUid == request.auth.uid)
+      );
+      allow update: if isValidId(ticketId) && isValidSupportTicket(incoming()) && isAdmin() && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+  }
+}

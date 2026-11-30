@@ -1,0 +1,6 @@
+{
+  "name": "GYAN DHARA — Coaching & Exam Portal",
+  "description": "GYAN DHARA bilingual coaching app for Class 10 Board, 9th-12th NCERT, UPSC, BPSC, SSC, and Bihar Police with live classes, PDF notes, MCQ tests, offline exam results, and student/teacher/admin panels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

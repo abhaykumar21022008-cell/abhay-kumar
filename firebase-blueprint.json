@@ -1,0 +1,699 @@
+{
+  "entities": {
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global coaching institute settings including brand info, categories, and mutually exclusive Home Top Banner mode.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "maxLength": 120 },
+        "brandSubtitle": { "type": "string", "maxLength": 160 },
+        "heroHeadline": { "type": "string", "maxLength": 240 },
+        "heroSubtitleHi": { "type": "string", "maxLength": 400 },
+        "heroSubtitleEn": { "type": "string", "maxLength": 400 },
+        "helplinePhone": { "type": "string", "maxLength": 40 },
+        "whatsappNumber": { "type": "string", "maxLength": 40 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "premiumPlanPrice": { "type": "number" },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "homeTopBannerMode": { "type": "string", "enum": ["course", "result"] },
+        "categories": { "type": "array", "maxLength": 50 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brandName",
+        "brandSubtitle",
+        "heroHeadline",
+        "heroSubtitleHi",
+        "heroSubtitleEn",
+        "helplinePhone",
+        "whatsappNumber",
+        "supportEmail",
+        "premiumPlanPrice",
+        "homeTopBannerMode",
+        "categories",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "HeroCourseSlide": {
+      "title": "HeroCourseSlide",
+      "description": "Home Page top hero slider course slide.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order": { "type": "number" },
+        "badgeHi": { "type": "string", "maxLength": 120 },
+        "badgeEn": { "type": "string", "maxLength": 120 },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "subtitleHi": { "type": "string", "maxLength": 400 },
+        "subtitleEn": { "type": "string", "maxLength": 400 },
+        "ctaLabelHi": { "type": "string", "maxLength": 80 },
+        "ctaLabelEn": { "type": "string", "maxLength": 80 },
+        "targetCourseId": { "type": "string", "maxLength": 128 },
+        "targetRoute": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 900000 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "order",
+        "badgeHi",
+        "badgeEn",
+        "titleHi",
+        "titleEn",
+        "subtitleHi",
+        "subtitleEn",
+        "ctaLabelHi",
+        "ctaLabelEn",
+        "targetCourseId",
+        "targetRoute",
+        "imageUrl",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "TopperPosterSlide": {
+      "title": "TopperPosterSlide",
+      "description": "16:9 YouTube thumbnail style topper poster slide.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order": { "type": "number" },
+        "rankLabel": { "type": "string", "maxLength": 120 },
+        "studentName": { "type": "string", "maxLength": 160 },
+        "marksLabel": { "type": "string", "maxLength": 80 },
+        "examCategory": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 900000 },
+        "imageFileName": { "type": "string", "maxLength": 260 },
+        "showCaptionOverlay": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "order",
+        "rankLabel",
+        "studentName",
+        "marksLabel",
+        "examCategory",
+        "imageUrl",
+        "showCaptionOverlay",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "OfflineExamResult": {
+      "title": "OfflineExamResult",
+      "description": "Board-style offline exam marksheet and answer paper record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 160 },
+        "rollNumber": { "type": "string", "maxLength": 80 },
+        "fatherName": { "type": "string", "maxLength": 160 },
+        "division": { "type": "string", "maxLength": 80 },
+        "subjectMarks": { "type": "array", "maxLength": 20 },
+        "answerPaperUrl": { "type": "string", "maxLength": 900000 },
+        "answerPaperFileName": { "type": "string", "maxLength": 260 },
+        "answerPaperType": { "type": "string", "enum": ["image", "pdf"] },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "examCategory": { "type": "string", "maxLength": 100 },
+        "examDate": { "type": "string", "maxLength": 80 },
+        "batchOrCenter": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "pdfUrl": { "type": "string", "maxLength": 900000 },
+        "pdfFileName": { "type": "string", "maxLength": 260 },
+        "photoUrl": { "type": "string", "maxLength": 900000 },
+        "photoFileName": { "type": "string", "maxLength": 260 },
+        "uploadedBy": { "type": "string", "maxLength": 120 },
+        "uploadedAt": { "type": "string", "maxLength": 80 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "examCategory",
+        "examDate",
+        "uploadedAt",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Coaching course batch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "subtitleHi": { "type": "string", "maxLength": 400 },
+        "subtitleEn": { "type": "string", "maxLength": 400 },
+        "examCategory": { "type": "string", "maxLength": 100 },
+        "instructor": { "type": "string", "maxLength": 120 },
+        "duration": { "type": "string", "maxLength": 80 },
+        "lecturesCount": { "type": "number" },
+        "testsCount": { "type": "number" },
+        "feeInr": { "type": "number" },
+        "originalFeeInr": { "type": "number" },
+        "enrolled": { "type": "boolean" },
+        "startDate": { "type": "string", "maxLength": 80 },
+        "medium": { "type": "string", "maxLength": 80 },
+        "accentColor": { "type": "string", "maxLength": 40 },
+        "syllabusHighlights": { "type": "array", "maxLength": 30 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "subtitleHi",
+        "subtitleEn",
+        "examCategory",
+        "instructor",
+        "duration",
+        "lecturesCount",
+        "testsCount",
+        "feeInr",
+        "originalFeeInr",
+        "enrolled",
+        "startDate",
+        "medium",
+        "accentColor",
+        "syllabusHighlights",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "RecordedClass": {
+      "title": "RecordedClass",
+      "description": "Recorded video lecture.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "courseCategory": { "type": "string", "maxLength": 100 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "instructor": { "type": "string", "maxLength": 120 },
+        "durationLabel": { "type": "string", "maxLength": 40 },
+        "durationMins": { "type": "number" },
+        "uploadDate": { "type": "string", "maxLength": 80 },
+        "watchedPercent": { "type": "number" },
+        "bookmarked": { "type": "boolean" },
+        "summaryPoints": { "type": "array", "maxLength": 20 },
+        "videoUrl": { "type": "string", "maxLength": 900000 },
+        "videoFileName": { "type": "string", "maxLength": 260 },
+        "thumbnailUrl": { "type": "string", "maxLength": 900000 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "courseCategory",
+        "subject",
+        "instructor",
+        "durationLabel",
+        "durationMins",
+        "uploadDate",
+        "watchedPercent",
+        "bookmarked",
+        "summaryPoints",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "StudyNote": {
+      "title": "StudyNote",
+      "description": "Study note, PDF, or PYQ document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "noteType": { "type": "string", "enum": ["Notes", "PDF", "PYQ"] },
+        "examCategory": { "type": "string", "maxLength": 100 },
+        "pages": { "type": "number" },
+        "sizeMb": { "type": "string", "maxLength": 40 },
+        "updatedAtLabel": { "type": "string", "maxLength": 80 },
+        "author": { "type": "string", "maxLength": 120 },
+        "previewText": { "type": "string", "maxLength": 2000 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "subject",
+        "noteType",
+        "examCategory",
+        "pages",
+        "sizeMb",
+        "updatedAtLabel",
+        "author",
+        "previewText",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "LiveSession": {
+      "title": "LiveSession",
+      "description": "Live class schedule and stream link.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "instructor": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "examCategory": { "type": "string", "maxLength": 100 },
+        "timeSlot": { "type": "string", "maxLength": 80 },
+        "dateLabel": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["live", "upcoming", "completed"] },
+        "viewersCount": { "type": "number" },
+        "reminderSet": { "type": "boolean" },
+        "streamUrl": { "type": "string", "maxLength": 1000 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "instructor",
+        "subject",
+        "examCategory",
+        "timeSlot",
+        "dateLabel",
+        "status",
+        "reminderSet",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "TestSeries": {
+      "title": "TestSeries",
+      "description": "Online mock test series.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "subtitleHi": { "type": "string", "maxLength": 400 },
+        "subtitleEn": { "type": "string", "maxLength": 400 },
+        "testType": { "type": "string", "maxLength": 80 },
+        "examCategory": { "type": "string", "maxLength": 100 },
+        "durationMins": { "type": "number" },
+        "totalMarks": { "type": "number" },
+        "negativeMarking": { "type": "string", "maxLength": 80 },
+        "questions": { "type": "array", "maxLength": 150 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "subtitleHi",
+        "subtitleEn",
+        "testType",
+        "examCategory",
+        "durationMins",
+        "totalMarks",
+        "negativeMarking",
+        "questions",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "McqQuestion": {
+      "title": "McqQuestion",
+      "description": "Daily quiz MCQ question.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionHi": { "type": "string", "maxLength": 1000 },
+        "questionEn": { "type": "string", "maxLength": 1000 },
+        "options": { "type": "array", "maxLength": 6 },
+        "correctIndex": { "type": "number" },
+        "explanationHi": { "type": "string", "maxLength": 1200 },
+        "explanationEn": { "type": "string", "maxLength": 1200 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "examCategory": { "type": "string", "maxLength": 100 },
+        "quizDate": { "type": "string", "maxLength": 40 },
+        "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "questionHi",
+        "questionEn",
+        "options",
+        "correctIndex",
+        "explanationHi",
+        "explanationEn",
+        "subject",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "HomeworkItem": {
+      "title": "HomeworkItem",
+      "description": "Homework or assignment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemType": { "type": "string", "enum": ["Homework", "Assignment"] },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "instructor": { "type": "string", "maxLength": 120 },
+        "dueDate": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "submitted", "graded"] },
+        "submissionText": { "type": "string", "maxLength": 4000 },
+        "attachedFileName": { "type": "string", "maxLength": 260 },
+        "gradeNote": { "type": "string", "maxLength": 500 },
+        "marks": { "type": "string", "maxLength": 60 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "itemType",
+        "titleHi",
+        "titleEn",
+        "subject",
+        "instructor",
+        "dueDate",
+        "status",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "NoticeItem": {
+      "title": "NoticeItem",
+      "description": "Coaching notice board announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["Exam Alert", "Batch Schedule", "Scholarship", "Holiday"] },
+        "date": { "type": "string", "maxLength": 80 },
+        "pinned": { "type": "boolean" },
+        "bodyHi": { "type": "string", "maxLength": 3000 },
+        "bodyEn": { "type": "string", "maxLength": 3000 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "category",
+        "date",
+        "pinned",
+        "bodyHi",
+        "bodyEn",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "App alert notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleHi": { "type": "string", "maxLength": 300 },
+        "titleEn": { "type": "string", "maxLength": 300 },
+        "timeAgo": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["Class", "Test", "Fee", "Notice"] },
+        "read": { "type": "boolean" },
+        "targetRoute": { "type": "string", "maxLength": 40 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "titleHi",
+        "titleEn",
+        "timeAgo",
+        "category",
+        "read",
+        "targetRoute",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Online test scorecard result.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "testId": { "type": "string", "maxLength": 128 },
+        "testTitle": { "type": "string", "maxLength": 240 },
+        "date": { "type": "string", "maxLength": 80 },
+        "score": { "type": "number" },
+        "totalMarks": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "wrongCount": { "type": "number" },
+        "skippedCount": { "type": "number" },
+        "rank": { "type": "number" },
+        "totalParticipants": { "type": "number" },
+        "accuracyPercent": { "type": "number" },
+        "subjectBreakdown": { "type": "array", "maxLength": 20 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "order": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "testId",
+        "testTitle",
+        "date",
+        "score",
+        "totalMarks",
+        "correctCount",
+        "wrongCount",
+        "skippedCount",
+        "rank",
+        "totalParticipants",
+        "accuracyPercent",
+        "subjectBreakdown",
+        "order",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "ManagedUser": {
+      "title": "ManagedUser",
+      "description": "Registered coaching student or teacher directory item (Admin restricted).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rollNumber": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["Student", "Teacher"] },
+        "batch": { "type": "string", "maxLength": 160 },
+        "feeStatus": { "type": "string", "enum": ["Paid", "Pending"] },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rollNumber", "name", "role", "batch", "feeStatus", "active", "order", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Fee payment record (PII/Admin restricted).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "maxLength": 120 },
+        "receiptNo": { "type": "string", "maxLength": 120 },
+        "studentName": { "type": "string", "maxLength": 160 },
+        "rollNumber": { "type": "string", "maxLength": 80 },
+        "studentPhone": { "type": "string", "maxLength": 40 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseTitle": { "type": "string", "maxLength": 240 },
+        "examCategory": { "type": "string", "maxLength": 100 },
+        "amountInr": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["UPI", "Card", "Netbanking", "Cash / Offline"] },
+        "paymentAccountHint": { "type": "string", "maxLength": 120 },
+        "paidAt": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Paid", "Pending", "Refunded"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "transactionId",
+        "receiptNo",
+        "studentName",
+        "rollNumber",
+        "courseId",
+        "courseTitle",
+        "examCategory",
+        "amountInr",
+        "paymentMethod",
+        "paidAt",
+        "status",
+        "order",
+        "updatedAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Student help & support ticket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 100 },
+        "message": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Open", "Resolved"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "subject", "category", "message", "createdAt", "status", "order", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Firebase UID for cross-browser admin writes.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "addedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "addedBy", "updatedAt"]
+    },
+    "ConnectionTest": {
+      "title": "ConnectionTest",
+      "description": "Connectivity verification document.",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      },
+      "required": ["ok"]
+    }
+  },
+  "firestore": {
+    "/academy_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global Gyan Dhara academy settings document (`main`)."
+    },
+    "/hero_slides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroCourseSlide" },
+      "description": "Home page top hero course slides."
+    },
+    "/topper_posters/{posterId}": {
+      "schema": { "$ref": "#/entities/TopperPosterSlide" },
+      "description": "3 Topper 16:9 posters shown on Result page and Home Top Banner."
+    },
+    "/offline_results/{resultId}": {
+      "schema": { "$ref": "#/entities/OfflineExamResult" },
+      "description": "Offline exam marksheets & answer papers."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Published course batches."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/RecordedClass" },
+      "description": "Recorded classes."
+    },
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/StudyNote" },
+      "description": "Study notes and PDFs."
+    },
+    "/live_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LiveSession" },
+      "description": "Live classes schedule."
+    },
+    "/tests/{testId}": {
+      "schema": { "$ref": "#/entities/TestSeries" },
+      "description": "Online test series."
+    },
+    "/quiz_questions/{questionId}": {
+      "schema": { "$ref": "#/entities/McqQuestion" },
+      "description": "Daily quiz MCQ questions."
+    },
+    "/homework/{homeworkId}": {
+      "schema": { "$ref": "#/entities/HomeworkItem" },
+      "description": "Homework and assignments."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/NoticeItem" },
+      "description": "Notice board announcements."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Portal alert notifications."
+    },
+    "/exam_results/{resultId}": {
+      "schema": { "$ref": "#/entities/ExamResult" },
+      "description": "Online test results."
+    },
+    "/managed_users/{userId}": {
+      "schema": { "$ref": "#/entities/ManagedUser" },
+      "description": "Admin-managed student/teacher directory (PII protected)."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Fee payments & receipts (Admin + owner protected)."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Student support tickets (Admin + owner protected)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized co-admin UIDs."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionTest" },
+      "description": "Startup Firestore connection check."
+    }
+  }
+}
