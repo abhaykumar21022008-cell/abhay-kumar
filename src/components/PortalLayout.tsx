@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AppConfig, LanguageMode, PageRoute, StudentProfile, UserRole } from '../types/academy';
 import { GyanDharaLogo } from './GyanDharaLogo';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 
 interface PortalLayoutProps {
   currentRoute: PageRoute;
@@ -224,6 +225,12 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
       </div>
 
       <div className="p-3 border-t border-slate-200 shrink-0">
+        <PWAInstallButton
+          lang={lang}
+          appName={appConfig.brandName}
+          variant="drawer"
+          onAfterClick={onClose}
+        />
         <button
           type="button"
           onClick={() => {
@@ -291,6 +298,8 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton lang={lang} appName={appConfig.brandName} variant="header" />
+
             {/* Language Switch */}
             <div className="inline-flex items-center p-0.5 bg-white/15 rounded-lg border border-white/20">
               <button
@@ -367,6 +376,8 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           );
         })}
       </nav>
+
+      <OfflineIndicator lang={lang} />
     </div>
   );
 };

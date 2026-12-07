@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#28157A" />
+      <stop offset="50%" stop-color="#3B21A8" />
+      <stop offset="100%" stop-color="#4C2CE0" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="196" fill="#FFFFFF" stroke="#FCD34D" stroke-width="14" />
+  <!-- Golden sun rays -->
+  <path
+    d="M256 98V142M164 128L194 166M348 128L318 166M118 198L164 212M394 198L348 212"
+    stroke="#F59E0B"
+    stroke-width="20"
+    stroke-linecap="round"
+  />
+  <!-- Rising sun -->
+  <path d="M188 250C188 212 218 182 256 182C294 182 324 212 324 250" fill="#FBBF24" />
+  <!-- Graduation cap -->
+  <path d="M256 128L364 174L256 220L148 174L256 128Z" fill="#28157A" />
+  <path d="M188 196V242C188 258 218 272 256 272C294 272 324 258 324 242V196" fill="#3B21A8" />
+  <!-- Open book -->
+  <path
+    d="M104 294C150 272 210 278 256 318C302 278 362 272 408 294V394C362 372 302 378 256 410C210 378 150 372 104 394V294Z"
+    fill="#2563EB"
+  />
+  <path
+    d="M120 310C158 290 210 298 256 334C302 298 354 290 392 310V378C354 360 302 368 256 394C210 368 158 360 120 378V310Z"
+    fill="#FFFFFF"
+  />
+  <path d="M256 318V410" stroke="#EA580C" stroke-width="18" stroke-linecap="round" />
+</svg>
