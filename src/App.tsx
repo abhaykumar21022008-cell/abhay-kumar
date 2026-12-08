@@ -95,6 +95,7 @@ import { SupportPage } from './pages/SupportPage';
 import { TeacherPage } from './pages/TeacherPage';
 import {
   AppConfig,
+  AuthSession,
   Course,
   ExamResult,
   HeroCourseSlide,
@@ -118,6 +119,27 @@ import {
 } from './types/academy';
 
 const APP_DATA_STORAGE_KEY = 'gd_app_data_v1';
+const AUTH_SESSION_STORAGE_KEY = 'gd_auth_session_v1';
+
+const DEFAULT_AUTH_SESSION: AuthSession = {
+  isLoggedIn: false,
+  method: 'guest',
+  role: 'student',
+  name: INITIAL_PROFILE.name,
+  email: INITIAL_PROFILE.email,
+};
+
+function loadSavedAuthSession(): AuthSession {
+  if (typeof window === 'undefined') return DEFAULT_AUTH_SESSION;
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return DEFAULT_AUTH_SESSION;
+    const parsed = JSON.parse(raw) as Partial<AuthSession>;
+    return { ...DEFAULT_AUTH_SESSION, ...parsed, isLoggedIn: Boolean(parsed.isLoggedIn) };
+  } catch {
+    return DEFAULT_AUTH_SESSION;
+  }
+}
 
 interface PersistedAppData {
   appConfig: AppConfig;
@@ -161,7 +183,10 @@ export default function App() {
   const [sharedResultCategory] = useState<string | undefined>(sharedParams.cat);
   const [sharedViewerDismissed, setSharedViewerDismissed] = useState(false);
   const [lang, setLang] = useState<LanguageMode>('hi');
-  const [role, setRole] = useState<UserRole>('student');
+  const [authSession, setAuthSession] = useState<AuthSession>(() => loadSavedAuthSession());
+  const [role, setRole] = useState<UserRole>(() =>
+    loadSavedAuthSession().isLoggedIn ? loadSavedAuthSession().role : 'student'
+  );
   const [adminUnlocked, setAdminUnlocked] = useState(false);
 
   const [appConfig, setAppConfig] = useState<AppConfig>(() => ({
@@ -219,6 +244,7 @@ export default function App() {
   const [cloudSeeded, setCloudSeeded] = useState(false);
   const [settingsChecked, setSettingsChecked] = useState(false);
   const [cloudSyncWarning, setCloudSyncWarning] = useState('');
+  const [unsyncedLocalCount, setUnsyncedLocalCount] = useState(0);
   const [authorizedCoAdmins, setAuthorizedCoAdmins] = useState<
     Array<{ uid: string; email: string; addedBy: string }>
   >([]);
@@ -226,6 +252,7 @@ export default function App() {
   const cloudSeededRef = useRef(false);
   const isFirebaseAdminRef = useRef(false);
   const autoSeededOnceRef = useRef(false);
+  const unsyncedLocalCountRef = useRef(0);
 
   useEffect(() => {
     cloudSeededRef.current = cloudSeeded;
@@ -235,35 +262,71 @@ export default function App() {
     isFirebaseAdminRef.current = isFirebaseAdmin;
   }, [isFirebaseAdmin]);
 
-  // 1. Track Firebase Auth & Admin status
+  useEffect(() => {
+    unsyncedLocalCountRef.current = unsyncedLocalCount;
+  }, [unsyncedLocalCount]);
+
+  useEffect(() => {
+    try {
+      if (authSession.isLoggedIn) {
+        localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(authSession));
+      } else {
+        localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [authSession]);
+
+  // 1. Track Firebase Auth & Admin status and sync active Google session
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (!user) {
         setIsFirebaseAdmin(false);
         setIsPrimaryFirebaseAdmin(false);
+        setAuthSession((prev) =>
+          prev.method === 'google' ? { ...DEFAULT_AUTH_SESSION } : prev
+        );
         setAuthReady(true);
         return;
       }
-      const isPrimary =
-        Boolean(user.emailVerified) && isPrimaryAdminEmail(user.email);
+      const isPrimary = Boolean(user.emailVerified) && isPrimaryAdminEmail(user.email);
       setIsPrimaryFirebaseAdmin(isPrimary);
-      if (isPrimary) {
-        setIsFirebaseAdmin(true);
+      let allowed = isPrimary;
+      if (!allowed) {
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+          allowed = adminSnap.exists();
+        } catch {
+          allowed = false;
+        }
+      }
+      setIsFirebaseAdmin(allowed);
+      if (allowed) {
         setCloudSyncWarning('');
-        setAuthReady(true);
-        return;
+        setAdminUnlocked(true);
+        setRole('admin');
       }
-      try {
-        const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-        const allowed = adminSnap.exists();
-        setIsFirebaseAdmin(allowed);
-        if (allowed) setCloudSyncWarning('');
-      } catch {
-        setIsFirebaseAdmin(false);
-      } finally {
-        setAuthReady(true);
+      setAuthSession((prev) => ({
+        isLoggedIn: true,
+        method: 'google',
+        role: allowed ? 'admin' : prev.role === 'teacher' ? 'teacher' : 'student',
+        name: user.displayName || prev.name || 'Student',
+        email: user.email || prev.email || '',
+        phone: prev.phone,
+        photoUrl: user.photoURL || prev.photoUrl,
+        uid: user.uid,
+        loggedInAt: prev.loggedInAt || new Date().toISOString(),
+      }));
+      if (user.displayName || user.email) {
+        setProfile((prev) => ({
+          ...prev,
+          name: user.displayName || prev.name,
+          email: user.email || prev.email,
+        }));
       }
+      setAuthReady(true);
     });
     return () => unsub();
   }, []);
@@ -280,6 +343,7 @@ export default function App() {
           setSettingsChecked(true);
           if (snap.exists()) {
             const raw = snap.data() as Partial<AppConfig>;
+            cloudSeededRef.current = true;
             setCloudSeeded(true);
             setAppConfig((prev) => ({
               ...INITIAL_APP_CONFIG,
@@ -291,6 +355,7 @@ export default function App() {
                   : INITIAL_APP_CONFIG.categories,
             }));
           } else {
+            cloudSeededRef.current = false;
             setCloudSeeded(false);
           }
         },
@@ -575,67 +640,268 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleAuthSuccess = (nextRole: UserRole, name?: string, email?: string) => {
+  const isLoggedIn = Boolean(authSession.isLoggedIn || firebaseUser);
+
+  const handleAuthSuccess = (
+    nextRole: UserRole,
+    details?: { name?: string; email?: string; phone?: string; method?: 'account' | 'google' }
+  ) => {
+    const nextName = details?.name?.trim() || profile.name;
+    const nextEmail = details?.email?.trim() || profile.email;
+    const nextPhone = details?.phone?.trim() || profile.phone;
     setRole(nextRole);
-    if (name || email) {
-      setProfile((prev) => ({
-        ...prev,
-        name: name || prev.name,
-        email: email || prev.email,
-      }));
-    }
+    setProfile((prev) => ({
+      ...prev,
+      name: nextName,
+      email: nextEmail,
+      phone: nextPhone,
+    }));
+    setAuthSession({
+      isLoggedIn: true,
+      method: details?.method || 'account',
+      role: nextRole,
+      name: nextName,
+      email: nextEmail,
+      phone: nextPhone,
+      loggedInAt: new Date().toISOString(),
+    });
     if (nextRole === 'teacher') navigate('teacher');
     else navigate('dashboard');
   };
 
+  const handleLogout = async () => {
+    try {
+      if (auth.currentUser) {
+        await signOut(auth);
+      }
+    } catch {
+      // ignore signOut errors
+    }
+    try {
+      localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setAuthSession({ ...DEFAULT_AUTH_SESSION });
+    setRole('student');
+    setAdminUnlocked(false);
+    setIsFirebaseAdmin(false);
+    setIsPrimaryFirebaseAdmin(false);
+    navigate('index');
+  };
+
+  const formatFirebaseAuthError = (err: unknown): string => {
+    const code = (err as { code?: string })?.code || '';
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    if (code === 'auth/unauthorized-domain') {
+      return lang === 'hi'
+        ? `इस वेबसाइट डोमेन (${host}) को Firebase Authorized Domains में जोड़ना ज़रूरी है (Firebase Console → Authentication → Settings → Authorized domains)।`
+        : `Domain (${host}) must be added to Firebase Authentication → Settings → Authorized domains.`;
+    }
+    if (code === 'auth/popup-blocked') {
+      return lang === 'hi'
+        ? 'ब्राउज़र ने Google लॉगिन पॉप-अप रोक दिया! कृपया पॉप-अप Allow करें या ऐप को सीधे ब्राउज़र टैब में खोलें।'
+        : 'Browser blocked the Google Sign-In popup! Please allow popups or open the app in a direct browser tab.';
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return lang === 'hi'
+        ? 'Google लॉगिन पॉप-अप बंद हो गया था — कृपया दोबारा प्रयास करें।'
+        : 'Google Sign-In popup was closed — please try again.';
+    }
+    return err instanceof Error ? err.message : 'Google Sign-In failed.';
+  };
+
+  const handleGoogleLogin = async (targetRole: UserRole = 'student') => {
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const u = cred.user;
+      const isPrimary = Boolean(u.emailVerified) && isPrimaryAdminEmail(u.email);
+      let allowed = isPrimary;
+      if (!allowed) {
+        try {
+          const snap = await getDoc(doc(db, 'admins', u.uid));
+          allowed = snap.exists();
+        } catch {
+          allowed = false;
+        }
+      }
+      setIsPrimaryFirebaseAdmin(isPrimary);
+      isFirebaseAdminRef.current = allowed;
+      setIsFirebaseAdmin(allowed);
+
+      const finalRole: UserRole = allowed ? 'admin' : targetRole === 'teacher' ? 'teacher' : 'student';
+      const displayName = u.displayName || profile.name;
+      const userEmail = u.email || profile.email;
+
+      setRole(finalRole);
+      setProfile((prev) => ({
+        ...prev,
+        name: displayName,
+        email: userEmail,
+      }));
+      setAuthSession({
+        isLoggedIn: true,
+        method: 'google',
+        role: finalRole,
+        name: displayName,
+        email: userEmail,
+        photoUrl: u.photoURL || undefined,
+        uid: u.uid,
+        loggedInAt: new Date().toISOString(),
+      });
+
+      if (allowed) {
+        setCloudSyncWarning('');
+        setAdminUnlocked(true);
+        if (unsyncedLocalCountRef.current > 0) {
+          autoSeededOnceRef.current = true;
+          await pushFullDatasetToCloud({
+            appConfig,
+            heroSlides,
+            topperPosters,
+            offlineResults,
+            courses,
+            classes,
+            notes,
+            liveSessions,
+            tests,
+            quizQuestions,
+            homework,
+            notices,
+            notifications,
+            results,
+            managedUsers,
+            payments,
+            tickets,
+          });
+          unsyncedLocalCountRef.current = 0;
+          setUnsyncedLocalCount(0);
+        }
+      }
+
+      if (targetRole === 'teacher') navigate('teacher');
+      else if (allowed) navigate('admin');
+      else navigate('dashboard');
+    } catch (err) {
+      const cleanMsg = formatFirebaseAuthError(err);
+      setCloudSyncWarning(cleanMsg);
+      throw new Error(cleanMsg);
+    }
+  };
+
+  const markUnsyncedLocalEdit = () => {
+    unsyncedLocalCountRef.current += 1;
+    setUnsyncedLocalCount(unsyncedLocalCountRef.current);
+  };
+
   const runAdminCloudWrite = (task: () => Promise<void>) => {
     if (!isFirebaseAdminRef.current) {
+      markUnsyncedLocalEdit();
       setCloudSyncWarning(
         lang === 'hi'
-          ? 'यह बदलाव अभी केवल इसी ब्राउज़र में सेव हुआ है। सभी ब्राउज़र व मोबाइल में अपडेट भेजने के लिए ऊपर "Google Admin Sync चालू करें" बटन पर क्लिक करें।'
-          : 'Saved locally only. Click "Connect Google Admin Sync" above so uploads sync across all browsers & devices.'
+          ? 'यह बदलाव अभी केवल इसी ब्राउज़र में सेव हुआ है। हर ब्राउज़र व मोबाइल पर भेजने के लिए "Google से Sync चालू करें" पर क्लिक करें।'
+          : 'Saved locally only. Click "Connect Google Sync" so uploads appear across all browsers & devices.'
       );
       return;
     }
     setCloudSyncWarning('');
     void task().catch((err) => {
-      console.error('Cloud write failed:', err);
-      setCloudSyncWarning(
-        lang === 'hi'
-          ? 'क्लाउड सिंक में त्रुटि आई — कृपया अपनी Google Admin लॉगिन जांचें।'
-          : 'Cloud sync error — please verify your Google Admin sign-in.'
-      );
+      markUnsyncedLocalEdit();
+      const rawMsg = err instanceof Error ? err.message : String(err || '');
+      console.error('Cloud write failed:', rawMsg);
+      if (rawMsg.includes('exceeds maximum allowed size')) {
+        setCloudSyncWarning(
+          lang === 'hi'
+            ? 'फ़ाइल का साइज बहुत बड़ा है (1 MB से अधिक), इसलिए क्लाउड पर नहीं जा सकी — कृपया छोटी फोटो या PDF अपलोड करें।'
+            : 'Uploaded file exceeded Firestore 1 MB limit — please use a smaller image or PDF.'
+        );
+      } else if (rawMsg.toLowerCase().includes('permission') || rawMsg.includes('PERMISSION_DENIED')) {
+        setCloudSyncWarning(
+          lang === 'hi'
+            ? 'क्लाउड अनुमति अस्वीकार हुई — कृपया अधिकृत Gmail (abhaykumaryadav16102005@gmail.com या abhaykumar21022008@gmail.com) से Google Sync करें।'
+            : 'Cloud write denied — please sign in with an authorized Admin Gmail account.'
+        );
+      } else {
+        setCloudSyncWarning(
+          lang === 'hi'
+            ? 'क्लाउड सिंक में त्रुटि आई — कृपया इंटरनेट व Google Admin लॉगिन जांचें।'
+            : 'Cloud sync error — please verify internet & Google Admin sign-in.'
+        );
+      }
     });
   };
 
   const handleGoogleAdminSignIn = async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    const u = cred.user;
-    const isPrimary =
-      Boolean(u.emailVerified) && isPrimaryAdminEmail(u.email);
-    let allowed = isPrimary;
-    if (!allowed) {
-      try {
-        const snap = await getDoc(doc(db, 'admins', u.uid));
-        allowed = snap.exists();
-      } catch {
-        allowed = false;
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const u = cred.user;
+      const isPrimary = Boolean(u.emailVerified) && isPrimaryAdminEmail(u.email);
+      let allowed = isPrimary;
+      if (!allowed) {
+        try {
+          const snap = await getDoc(doc(db, 'admins', u.uid));
+          allowed = snap.exists();
+        } catch {
+          allowed = false;
+        }
       }
-    }
-    setIsPrimaryFirebaseAdmin(isPrimary);
-    setIsFirebaseAdmin(allowed);
-    if (allowed) {
-      setCloudSyncWarning('');
-      setAdminUnlocked(true);
-      setRole('admin');
-    } else {
-      const allowedListText = PRIMARY_ADMIN_EMAILS.join(' या ');
-      const allowedListEn = PRIMARY_ADMIN_EMAILS.join(' or ');
-      setCloudSyncWarning(
-        lang === 'hi'
-          ? `Google खाता (${u.email || u.uid}) अभी Admin के रूप में अधिकृत नहीं है। मुख्य Admin (${allowedListText}) से लॉगिन करें या नीचे UID जुड़वाएं।`
-          : `Google account (${u.email || u.uid}) is not authorized as Admin yet. Sign in with ${allowedListEn} or authorize this UID in Security.`
-      );
+      setIsPrimaryFirebaseAdmin(isPrimary);
+      isFirebaseAdminRef.current = allowed;
+      setIsFirebaseAdmin(allowed);
+      if (allowed) {
+        setCloudSyncWarning('');
+        setAdminUnlocked(true);
+        setRole('admin');
+        setAuthSession({
+          isLoggedIn: true,
+          method: 'google',
+          role: 'admin',
+          name: u.displayName || profile.name,
+          email: u.email || profile.email,
+          photoUrl: u.photoURL || undefined,
+          uid: u.uid,
+          loggedInAt: new Date().toISOString(),
+        });
+
+        // If the admin made local uploads before connecting Google Sync, push them immediately to Cloud!
+        if (unsyncedLocalCountRef.current > 0) {
+          autoSeededOnceRef.current = true;
+          await pushFullDatasetToCloud({
+            appConfig,
+            heroSlides,
+            topperPosters,
+            offlineResults,
+            courses,
+            classes,
+            notes,
+            liveSessions,
+            tests,
+            quizQuestions,
+            homework,
+            notices,
+            notifications,
+            results,
+            managedUsers,
+            payments,
+            tickets,
+          });
+          unsyncedLocalCountRef.current = 0;
+          setUnsyncedLocalCount(0);
+        }
+      } else {
+        const allowedListText = PRIMARY_ADMIN_EMAILS.join(' या ');
+        const allowedListEn = PRIMARY_ADMIN_EMAILS.join(' or ');
+        const msg =
+          lang === 'hi'
+            ? `Google खाता (${u.email || u.uid}) अभी Admin के रूप में अधिकृत नहीं है। मुख्य Admin (${allowedListText}) से लॉगिन करें।`
+            : `Google account (${u.email || u.uid}) is not authorized as Admin yet. Sign in with ${allowedListEn}.`;
+        setCloudSyncWarning(msg);
+        throw new Error(msg);
+      }
+    } catch (err) {
+      const cleanMsg = formatFirebaseAuthError(err);
+      setCloudSyncWarning(cleanMsg);
+      throw new Error(cleanMsg);
     }
   };
 
@@ -673,6 +939,8 @@ export default function App() {
       payments,
       tickets,
     });
+    unsyncedLocalCountRef.current = 0;
+    setUnsyncedLocalCount(0);
     setCloudSyncWarning('');
   };
 
@@ -1407,6 +1675,7 @@ export default function App() {
     isPrimaryFirebaseAdmin,
     cloudSeeded,
     cloudSyncWarning,
+    unsyncedLocalCount,
     onGoogleAdminSignIn: handleGoogleAdminSignIn,
     onGoogleAdminSignOut: handleGoogleAdminSignOut,
     onForceSyncToCloud: handleForceSyncToCloud,
@@ -1421,8 +1690,13 @@ export default function App() {
       <AuthPages
         mode={route}
         lang={lang}
+        isLoggedIn={isLoggedIn}
+        authSession={authSession}
+        isFirebaseAdmin={isFirebaseAdmin}
         onNavigate={navigate}
         onAuthSuccess={handleAuthSuccess}
+        onGoogleLogin={handleGoogleLogin}
+        onLogout={handleLogout}
       />
     );
   }
@@ -1454,8 +1728,12 @@ export default function App() {
       appConfig={appConfig}
       role={role}
       profile={profile}
+      isLoggedIn={isLoggedIn}
+      authSession={authSession}
+      isFirebaseAdmin={isFirebaseAdmin}
       unreadNotifications={unreadNotifications}
       onNavigate={navigate}
+      onLogout={handleLogout}
     >
       {route === 'index' && (
         <HomePage
@@ -1469,7 +1747,12 @@ export default function App() {
           liveSessions={liveSessions}
           notices={notices}
           offlineResults={offlineResults}
-          onAddOfflineResult={(res) => setOfflineResults((prev) => [res, ...prev])}
+          onAddOfflineResult={(res) => {
+            setOfflineResults((prev) => [res, ...prev]);
+            runAdminCloudWrite(() =>
+              cloudUpsertDoc('offline_results', res.id, serializeOfflineResult(res, -Date.now()))
+            );
+          }}
           onNavigate={navigate}
           onSelectCourseToBuy={(id) => setSelectedCourseToBuy(id)}
         />
@@ -1479,6 +1762,9 @@ export default function App() {
         <DashboardPage
           lang={lang}
           profile={profile}
+          isLoggedIn={isLoggedIn}
+          authSession={authSession}
+          isFirebaseAdmin={isFirebaseAdmin}
           courses={courses}
           classes={classes}
           liveSessions={liveSessions}
@@ -1546,7 +1832,12 @@ export default function App() {
           topperPosters={topperPosters}
           categories={appConfig.categories}
           initialCategory={sharedResultCategory}
-          onAddOfflineResult={(res) => setOfflineResults((prev) => [res, ...prev])}
+          onAddOfflineResult={(res) => {
+            setOfflineResults((prev) => [res, ...prev]);
+            runAdminCloudWrite(() =>
+              cloudUpsertDoc('offline_results', res.id, serializeOfflineResult(res, -Date.now()))
+            );
+          }}
           onNavigate={navigate}
         />
       )}
@@ -1577,10 +1868,14 @@ export default function App() {
           lang={lang}
           appConfig={appConfig}
           profile={profile}
+          isLoggedIn={isLoggedIn}
+          authSession={authSession}
+          isFirebaseAdmin={isFirebaseAdmin}
           courses={courses}
           payments={payments}
           onUpdateProfile={setProfile}
           onNavigate={navigate}
+          onLogout={handleLogout}
         />
       )}
 
@@ -1588,10 +1883,33 @@ export default function App() {
         <TeacherPage
           lang={lang}
           categories={appConfig.categories}
-          onAddClass={(cls) => setClasses((prev) => [cls, ...prev])}
-          onAddNote={(note) => setNotes((prev) => [note, ...prev])}
-          onAddHomework={(hw) => setHomework((prev) => [hw, ...prev])}
-          onAddOfflineResult={(res) => setOfflineResults((prev) => [res, ...prev])}
+          isFirebaseAdmin={isFirebaseAdmin}
+          cloudSyncWarning={cloudSyncWarning}
+          onGoogleAdminSignIn={handleGoogleAdminSignIn}
+          onAddClass={(cls) => {
+            setClasses((prev) => [cls, ...prev]);
+            runAdminCloudWrite(() =>
+              cloudUpsertDoc('classes', cls.id, serializeRecordedClass(cls, -Date.now()))
+            );
+          }}
+          onAddNote={(note) => {
+            setNotes((prev) => [note, ...prev]);
+            runAdminCloudWrite(() =>
+              cloudUpsertDoc('notes', note.id, serializeStudyNote(note, -Date.now()))
+            );
+          }}
+          onAddHomework={(hw) => {
+            setHomework((prev) => [hw, ...prev]);
+            runAdminCloudWrite(() =>
+              cloudUpsertDoc('homework', hw.id, serializeHomeworkItem(hw, -Date.now()))
+            );
+          }}
+          onAddOfflineResult={(res) => {
+            setOfflineResults((prev) => [res, ...prev]);
+            runAdminCloudWrite(() =>
+              cloudUpsertDoc('offline_results', res.id, serializeOfflineResult(res, -Date.now()))
+            );
+          }}
         />
       )}
 

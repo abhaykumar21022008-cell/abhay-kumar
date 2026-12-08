@@ -254,7 +254,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'titleHi', 'titleEn', 'subject', 'noteType', 'examCategory',
           'pages', 'sizeMb', 'updatedAtLabel', 'author', 'previewText',
-          'order', 'isPublic', 'updatedAt'
+          'fileUrl', 'fileName', 'order', 'isPublic', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidStr(data.titleHi, 1, 240) &&
@@ -267,6 +267,8 @@ service cloud.firestore {
         isValidStr(data.updatedAtLabel, 1, 80) &&
         isValidStr(data.author, 1, 120) &&
         isValidStr(data.previewText, 0, 2000) &&
+        isValidOptStr(data, 'fileUrl', 900000) &&
+        isValidOptStr(data, 'fileName', 260) &&
         data.order is number &&
         data.isPublic == true &&
         data.updatedAt == request.time;

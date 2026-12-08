@@ -29,18 +29,29 @@ export const AdminTopperPosterManager: React.FC<AdminTopperPosterManagerProps> =
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const picked = await readPickedResultFile(file);
-    onUpdatePoster({
-      ...poster,
-      imageUrl: picked.url,
-      imageFileName: picked.fileName,
-    });
-    onNotify(
-      isHi
-        ? `${poster.rankLabel} का YouTube थंबनेल पोस्टर अपलोड हो गया!`
-        : `Poster uploaded for ${poster.rankLabel}!`
-    );
+    try {
+      const picked = await readPickedResultFile(file);
+      onUpdatePoster({
+        ...poster,
+        imageUrl: picked.url,
+        imageFileName: picked.fileName,
+      });
+      onNotify(
+        isHi
+          ? `${poster.rankLabel} का YouTube थंबनेल पोस्टर अपलोड हो गया!`
+          : `Poster uploaded for ${poster.rankLabel}!`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'पोस्टर इमेज अपलोड करने में त्रुटि आई।'
+            : 'Failed to upload poster image.'
+      );
+    }
   };
 
   return (

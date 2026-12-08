@@ -265,17 +265,28 @@ export const AdminBoardResultManager: React.FC<AdminBoardResultManagerProps> = (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const picked = await readPickedResultFile(file);
-    const isPdf = file.type.includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
-    updateBulkRow(key, {
-      answerPaperUrl: picked.url,
-      answerPaperFileName: picked.fileName,
-      answerPaperType: isPdf ? 'pdf' : 'image',
-    });
-    onNotify(
-      isHi ? `Ans Paper जोड़ा गया: ${picked.fileName}` : `Answer Paper attached: ${picked.fileName}`
-    );
+    try {
+      const picked = await readPickedResultFile(file);
+      const isPdf = file.type.includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
+      updateBulkRow(key, {
+        answerPaperUrl: picked.url,
+        answerPaperFileName: picked.fileName,
+        answerPaperType: isPdf ? 'pdf' : 'image',
+      });
+      onNotify(
+        isHi ? `Ans Paper जोड़ा गया: ${picked.fileName}` : `Answer Paper attached: ${picked.fileName}`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'Ans Paper अपलोड करने में त्रुटि आई।'
+            : 'Failed to attach Answer Paper.'
+      );
+    }
   };
 
   const handlePublishBulk = (e: React.FormEvent) => {
@@ -1026,27 +1037,57 @@ export const AdminBoardResultManager: React.FC<AdminBoardResultManagerProps> = (
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-xl cursor-pointer">
-              <FileCheck2 className="w-4 h-4" />
-              <span>
-                {singleAnsName ||
-                  (isHi ? 'Ans Paper अपलोड करें (Photo / PDF)' : 'Upload Answer Paper (Photo/PDF)')}
-              </span>
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+              <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-xl cursor-pointer">
+                <FileCheck2 className="w-4 h-4" />
+                <span>
+                  {singleAnsName ||
+                    (isHi ? 'Ans Paper अपलोड करें (Photo / PDF)' : 'Upload Answer Paper (Photo/PDF)')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf,.pdf"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const picked = await readPickedResultFile(file);
+                      const isPdf = file.type.includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
+                      setSingleAnsUrl(picked.url);
+                      setSingleAnsName(picked.fileName);
+                      setSingleAnsType(isPdf ? 'pdf' : 'image');
+                      onNotify(isHi ? `फ़ाइल चुनी गई: ${picked.fileName}` : `File ready: ${picked.fileName}`);
+                    } catch (err) {
+                      onNotify(
+                        err instanceof Error
+                          ? err.message
+                          : isHi
+                            ? 'फ़ाइल अपलोड करने में त्रुटि आई।'
+                            : 'Failed to read file.'
+                      );
+                    }
+                  }}
+                  className="hidden"
+                />
+              </label>
               <input
-                type="file"
-                accept="image/*,application/pdf,.pdf"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const picked = await readPickedResultFile(file);
-                  const isPdf = file.type.includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
-                  setSingleAnsUrl(picked.url);
-                  setSingleAnsName(picked.fileName);
-                  setSingleAnsType(isPdf ? 'pdf' : 'image');
+                type="url"
+                value={singleAnsUrl.startsWith('data:') ? '' : singleAnsUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSingleAnsUrl(val);
+                  if (val.trim()) {
+                    setSingleAnsName('External PDF / Drive Link');
+                    setSingleAnsType('pdf');
+                  } else if (singleAnsName === 'External PDF / Drive Link') {
+                    setSingleAnsName('');
+                  }
                 }}
-                className="hidden"
+                placeholder={isHi ? 'या Google Drive / PDF लिंक पेस्ट करें' : 'Or paste PDF / Drive link'}
+                className="flex-1 min-w-[180px] px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
               />
-            </label>
+            </div>
 
             <button
               type="submit"
@@ -1354,19 +1395,31 @@ export const AdminBoardResultManager: React.FC<AdminBoardResultManagerProps> = (
                 accept="image/*,application/pdf,.pdf"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = '';
                   if (!file) return;
-                  const picked = await readPickedResultFile(file);
-                  const isPdf = file.type.includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
-                  setEditingResult((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          answerPaperUrl: picked.url,
-                          answerPaperFileName: picked.fileName,
-                          answerPaperType: isPdf ? 'pdf' : 'image',
-                        }
-                      : prev
-                  );
+                  try {
+                    const picked = await readPickedResultFile(file);
+                    const isPdf = file.type.includes('pdf') || file.name.toLowerCase().endsWith('.pdf');
+                    setEditingResult((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            answerPaperUrl: picked.url,
+                            answerPaperFileName: picked.fileName,
+                            answerPaperType: isPdf ? 'pdf' : 'image',
+                          }
+                        : prev
+                    );
+                    onNotify(isHi ? `फ़ाइल चुनी गई: ${picked.fileName}` : `File ready: ${picked.fileName}`);
+                  } catch (err) {
+                    onNotify(
+                      err instanceof Error
+                        ? err.message
+                        : isHi
+                          ? 'फ़ाइल अपलोड करने में त्रुटि आई।'
+                          : 'Failed to read file.'
+                    );
+                  }
                 }}
                 className="hidden"
               />

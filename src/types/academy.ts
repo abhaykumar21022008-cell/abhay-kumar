@@ -25,6 +25,18 @@ export type UserRole = 'student' | 'teacher' | 'admin';
 
 export type LanguageMode = 'hi' | 'en';
 
+export interface AuthSession {
+  isLoggedIn: boolean;
+  method: 'google' | 'account' | 'guest';
+  role: UserRole;
+  name: string;
+  email: string;
+  phone?: string;
+  photoUrl?: string;
+  uid?: string;
+  loggedInAt?: string;
+}
+
 export interface Course {
   id: string;
   titleHi: string;
@@ -76,6 +88,8 @@ export interface StudyNote {
   updatedAt: string;
   author: string;
   previewText: string;
+  fileUrl?: string;
+  fileName?: string;
 }
 
 export interface LiveSession {

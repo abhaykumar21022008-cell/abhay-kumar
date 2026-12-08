@@ -137,6 +137,20 @@ export function serializeTopperPoster(p: TopperPosterSlide, order: number) {
 
 export function serializeOfflineResult(r: OfflineExamResult, order: number) {
   const id = safeId(r.id, 'offres');
+  let ansUrl = clampMediaUrl(r.answerPaperUrl, 450000);
+  let pdfUrl = clampMediaUrl(r.pdfUrl, 850000);
+  let photoUrl = clampMediaUrl(r.photoUrl, 450000);
+
+  // Ensure combined media fields fit safely inside Firestore's 1 MiB document limit
+  let totalMediaLen = (ansUrl?.length || 0) + (pdfUrl?.length || 0) + (photoUrl?.length || 0);
+  if (totalMediaLen > 860000 && pdfUrl && (ansUrl || photoUrl)) {
+    pdfUrl = undefined;
+    totalMediaLen = (ansUrl?.length || 0) + (photoUrl?.length || 0);
+  }
+  if (totalMediaLen > 860000 && ansUrl && photoUrl) {
+    photoUrl = undefined;
+  }
+
   return omitUndefined({
     id,
     studentName: r.studentName ? clampStr(r.studentName, 160) : undefined,
@@ -152,19 +166,19 @@ export function serializeOfflineResult(r: OfflineExamResult, order: number) {
           maxSubjective: Number(m.maxSubjective ?? 50),
         }))
       : undefined,
-    answerPaperUrl: clampMediaUrl(r.answerPaperUrl),
-    answerPaperFileName: r.answerPaperFileName ? clampStr(r.answerPaperFileName, 260) : undefined,
-    answerPaperType: r.answerPaperType === 'pdf' ? 'pdf' : r.answerPaperUrl ? 'image' : undefined,
+    answerPaperUrl: ansUrl,
+    answerPaperFileName: ansUrl && r.answerPaperFileName ? clampStr(r.answerPaperFileName, 260) : undefined,
+    answerPaperType: ansUrl ? (r.answerPaperType === 'pdf' ? 'pdf' : 'image') : undefined,
     titleHi: clampStr(r.titleHi, 240, 'Result'),
     titleEn: clampStr(r.titleEn, 240, 'Result'),
     examCategory: clampStr(r.examCategory, 100, 'Class 10'),
     examDate: clampStr(r.examDate, 80, 'Today'),
     batchOrCenter: r.batchOrCenter ? clampStr(r.batchOrCenter, 160) : undefined,
     description: r.description ? clampStr(r.description, 1000) : undefined,
-    pdfUrl: clampMediaUrl(r.pdfUrl),
-    pdfFileName: r.pdfFileName ? clampStr(r.pdfFileName, 260) : undefined,
-    photoUrl: clampMediaUrl(r.photoUrl),
-    photoFileName: r.photoFileName ? clampStr(r.photoFileName, 260) : undefined,
+    pdfUrl,
+    pdfFileName: pdfUrl && r.pdfFileName ? clampStr(r.pdfFileName, 260) : undefined,
+    photoUrl,
+    photoFileName: photoUrl && r.photoFileName ? clampStr(r.photoFileName, 260) : undefined,
     uploadedBy: r.uploadedBy ? clampStr(r.uploadedBy, 120) : undefined,
     uploadedAt: clampStr(r.uploadedAt, 80, 'Today'),
     order,
@@ -226,6 +240,7 @@ export function serializeRecordedClass(c: RecordedClass, order: number) {
 
 export function serializeStudyNote(n: StudyNote, order: number) {
   const id = safeId(n.id, 'note');
+  const fileUrl = clampMediaUrl(n.fileUrl);
   return omitUndefined({
     id,
     titleHi: clampStr(n.titleHi, 240, 'Note'),
@@ -238,6 +253,8 @@ export function serializeStudyNote(n: StudyNote, order: number) {
     updatedAtLabel: clampStr(n.updatedAt, 80, 'Today'),
     author: clampStr(n.author, 120, 'Faculty'),
     previewText: clampStr(n.previewText, 2000),
+    fileUrl,
+    fileName: fileUrl && n.fileName ? clampStr(n.fileName, 260) : undefined,
     order,
     isPublic: true,
     updatedAt: serverTimestamp(),
@@ -257,6 +274,8 @@ export function deserializeStudyNote(raw: Record<string, unknown>): StudyNote {
     updatedAt: String(raw.updatedAtLabel || 'Today'),
     author: String(raw.author || ''),
     previewText: String(raw.previewText || ''),
+    fileUrl: typeof raw.fileUrl === 'string' && raw.fileUrl ? raw.fileUrl : undefined,
+    fileName: typeof raw.fileName === 'string' && raw.fileName ? raw.fileName : undefined,
   };
 }
 

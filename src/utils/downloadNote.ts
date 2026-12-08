@@ -1,6 +1,24 @@
 import { StudyNote } from '../types/academy';
 
 export function downloadStudyNoteFile(note: StudyNote) {
+  if (note.fileUrl && !note.fileUrl.startsWith('blob:')) {
+    const link = document.createElement('a');
+    link.href = note.fileUrl;
+    if (note.fileUrl.startsWith('data:')) {
+      link.download =
+        note.fileName ||
+        `${note.id}-${note.subject.toLowerCase().replace(/\s+/g, '-')}.pdf`;
+    } else {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      if (note.fileName) link.download = note.fileName;
+    }
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return;
+  }
+
   const content = [
     '====================================================================',
     'GYAN DHARA — OFFICIAL STUDY MATERIAL',

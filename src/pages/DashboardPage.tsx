@@ -2,6 +2,7 @@ import React from 'react';
 import { Award, BarChart3, BookOpen, FileText, MonitorPlay, User } from 'lucide-react';
 import { ASSETS } from '../data/academyData';
 import {
+  AuthSession,
   Course,
   ExamResult,
   HomeworkItem,
@@ -16,6 +17,9 @@ import {
 interface DashboardPageProps {
   lang: LanguageMode;
   profile: StudentProfile;
+  isLoggedIn?: boolean;
+  authSession?: AuthSession;
+  isFirebaseAdmin?: boolean;
   courses: Course[];
   classes: RecordedClass[];
   liveSessions: LiveSession[];
@@ -28,6 +32,9 @@ interface DashboardPageProps {
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   lang,
   profile,
+  isLoggedIn = false,
+  authSession,
+  isFirebaseAdmin = false,
   courses,
   liveSessions,
   results,
@@ -36,6 +43,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const isHi = lang === 'hi';
   const enrolledCount = courses.filter((c) => c.enrolled).length;
   const testsAttempted = results.length + 10;
+  const avatarSrc = (isLoggedIn && authSession?.photoUrl) || ASSETS.studentAvatar;
+  const displayName = (isLoggedIn && authSession?.name) || profile.name;
+  const roleLabel = isFirebaseAdmin
+    ? 'Admin · Cloud Active'
+    : authSession?.role === 'teacher'
+      ? 'Teacher'
+      : 'Student';
 
   const shortcutTiles: {
     route: PageRoute;
@@ -54,31 +68,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Student Identity Card matching screenshot */}
+      {/* Student Identity Card */}
       <section className="bg-white rounded-2xl border border-indigo-100/80 shadow-xs p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <img
-            src={ASSETS.studentAvatar}
-            alt={profile.name}
+            src={avatarSrc}
+            alt={displayName}
             referrerPolicy="no-referrer"
             className="w-16 h-16 rounded-full object-cover border-2 border-[#3B21A8]"
           />
           <div>
-            <h1 className="text-xl font-bold text-slate-900">{profile.name}</h1>
-            <p className="text-xs font-medium text-slate-500">Student</p>
+            <h1 className="text-xl font-bold text-slate-900">{displayName}</h1>
+            <p className="text-xs font-medium text-slate-500 capitalize">
+              {roleLabel} {isLoggedIn ? '· Signed In' : ''}
+            </p>
             <p className="text-xs font-mono font-semibold text-[#3B21A8] mt-0.5">
               ID : {profile.rollNumber}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('profile')}
-          className="px-4 py-2 text-xs font-bold text-[#3B21A8] bg-indigo-50 border border-indigo-200 rounded-xl hover:bg-indigo-100 whitespace-nowrap self-start sm:self-center cursor-pointer"
-        >
-          {isHi ? 'प्रोफाइल देखें' : 'Edit Profile'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          {isFirebaseAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="px-4 py-2 text-xs font-bold text-white bg-[#28157A] rounded-xl hover:bg-[#3B21A8] whitespace-nowrap cursor-pointer"
+            >
+              {isHi ? 'एडमिन पैनल' : 'Admin Console'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigate(isLoggedIn ? 'profile' : 'login')}
+            className="px-4 py-2 text-xs font-bold text-[#3B21A8] bg-indigo-50 border border-indigo-200 rounded-xl hover:bg-indigo-100 whitespace-nowrap cursor-pointer"
+          >
+            {isLoggedIn
+              ? isHi
+                ? 'प्रोफाइल देखें'
+                : 'My Profile'
+              : isHi
+                ? 'लॉगिन करें'
+                : 'Login'}
+          </button>
+        </div>
       </section>
 
       {/* 3 Stat Tiles matching screenshot: Enrolled Courses | Tests Attempted | Overall Progress */}

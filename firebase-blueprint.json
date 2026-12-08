@@ -255,6 +255,8 @@
         "updatedAtLabel": { "type": "string", "maxLength": 80 },
         "author": { "type": "string", "maxLength": 120 },
         "previewText": { "type": "string", "maxLength": 2000 },
+        "fileUrl": { "type": "string", "maxLength": 900000 },
+        "fileName": { "type": "string", "maxLength": 260 },
         "order": { "type": "number" },
         "isPublic": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }

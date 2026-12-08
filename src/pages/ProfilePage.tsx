@@ -1,9 +1,19 @@
-import React, { useState } from 'react';
-import { CheckCircle2, CreditCard, Pencil, Receipt, Save } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  CreditCard,
+  LogIn,
+  LogOut,
+  Pencil,
+  Receipt,
+  Save,
+  ShieldCheck,
+} from 'lucide-react';
 import { PaymentReceiptModal } from '../components/PaymentReceiptModal';
 import { ASSETS } from '../data/academyData';
 import {
   AppConfig,
+  AuthSession,
   Course,
   LanguageMode,
   PageRoute,
@@ -15,26 +25,38 @@ interface ProfilePageProps {
   lang: LanguageMode;
   appConfig?: AppConfig;
   profile: StudentProfile;
+  isLoggedIn: boolean;
+  authSession: AuthSession;
+  isFirebaseAdmin: boolean;
   courses: Course[];
   payments: PaymentRecord[];
   onUpdateProfile: (updated: StudentProfile) => void;
   onNavigate: (route: PageRoute) => void;
+  onLogout: () => Promise<void> | void;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   lang,
   appConfig,
   profile,
+  isLoggedIn,
+  authSession,
+  isFirebaseAdmin,
   courses,
   payments,
   onUpdateProfile,
   onNavigate,
+  onLogout,
 }) => {
   const isHi = lang === 'hi';
   const [form, setForm] = useState<StudentProfile>(profile);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState<PaymentRecord | null>(null);
+
+  useEffect(() => {
+    setForm(profile);
+  }, [profile]);
 
   const enrolled = courses.filter((c) => c.enrolled);
   const myPayments = payments.filter(
@@ -51,9 +73,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setTimeout(() => setSaved(false), 2500);
   };
 
+  const avatarSrc = (isLoggedIn && authSession.photoUrl) || ASSETS.studentAvatar;
+
   return (
     <div className="max-w-2xl mx-auto space-y-5">
-      {/* Centered Student Avatar Card */}
+      {/* Student Identity & Account Status Card */}
       <div className="bg-white rounded-2xl border border-indigo-100 shadow-xs p-6 text-center relative">
         <button
           type="button"
@@ -65,18 +89,64 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </button>
 
         <img
-          src={ASSETS.studentAvatar}
+          src={avatarSrc}
           alt={profile.name}
           referrerPolicy="no-referrer"
           className="w-24 h-24 rounded-full object-cover border-4 border-indigo-100 mx-auto"
         />
-        <h1 className="text-xl font-bold text-slate-900 mt-3">{profile.name}</h1>
+        <h1 className="text-xl font-bold text-slate-900 mt-3">
+          {isLoggedIn ? authSession.name || profile.name : profile.name}
+        </h1>
         <p className="text-xs font-mono font-bold text-[#3B21A8] mt-0.5">
           ID : {profile.rollNumber}
         </p>
         <p className="text-xs text-slate-500 mt-1">
           {profile.targetExam} · {profile.city}
         </p>
+
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          {isLoggedIn ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {authSession.method === 'google'
+                  ? isHi
+                    ? 'Google से लॉगिन सक्रिय'
+                    : 'Google Signed In'
+                  : isHi
+                    ? 'खाता सक्रिय है'
+                    : 'Account Active'}
+              </span>
+              {isFirebaseAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('admin')}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-[#28157A] hover:bg-[#3B21A8] px-3 py-1 rounded-full cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
+                  {isHi ? 'Admin Panel खोलें' : 'Admin Console'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1 rounded-full cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {isHi ? 'लॉगआउट' : 'Logout'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigate('login')}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-gradient-to-r from-[#28157A] to-[#4C2CE0] px-4 py-1.5 rounded-full shadow-xs cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              {isHi ? 'अपने खाते में लॉगिन करें' : 'Sign In to Account'}
+            </button>
+          )}
+        </div>
 
         {saved && (
           <div className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
@@ -168,7 +238,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </div>
       </form>
 
-      {/* Course Payment Details & Receipts inside Student Profile */}
+      {/* Course Payment Details & Receipts */}
       <div className="bg-white rounded-2xl border border-indigo-100 shadow-xs p-5 space-y-3">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">

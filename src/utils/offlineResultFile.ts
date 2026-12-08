@@ -16,15 +16,16 @@ function formatFileSize(bytes: number): string {
 function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onerror = () => reject(new Error('इमेज फ़ाइल पढ़ने में त्रुटि आई।'));
     reader.onload = () => {
       const src = typeof reader.result === 'string' ? reader.result : '';
       if (!src) {
-        reject(new Error('Empty image data'));
+        reject(new Error('खाली इमेज डेटा मिला।'));
         return;
       }
       const img = new Image();
-      img.onerror = () => resolve(src);
+      img.onerror = () =>
+        reject(new Error('यह इमेज फ़ॉर्मेट सपोर्टेड नहीं है — कृपया JPG या PNG फोटो अपलोड करें।'));
       img.onload = () => {
         const tryEncode = (maxDim: number, quality: number): string => {
           const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
@@ -34,17 +35,28 @@ function compressImageFile(file: File): Promise<string> {
           canvas.width = w;
           canvas.height = h;
           const ctx = canvas.getContext('2d');
-          if (!ctx) return src;
+          if (!ctx) return '';
           ctx.drawImage(img, 0, 0, w, h);
           return canvas.toDataURL('image/jpeg', quality);
         };
 
-        let out = tryEncode(1280, 0.78);
-        if (out.length > 420_000) {
-          out = tryEncode(960, 0.65);
+        let out = tryEncode(1080, 0.72);
+        if (!out || out.length > 280_000) {
+          out = tryEncode(840, 0.6);
         }
-        if (out.length > 420_000) {
-          out = tryEncode(720, 0.55);
+        if (!out || out.length > 280_000) {
+          out = tryEncode(640, 0.5);
+        }
+        if (!out || out.length > 280_000) {
+          out = tryEncode(480, 0.38);
+        }
+        if (!out || out.length > 420_000) {
+          reject(
+            new Error(
+              'फोटो कंप्रेस होने के बाद भी बहुत बड़ी है — कृपया थोड़ा छोटा स्क्रीनशॉट या फोटो चुनें।'
+            )
+          );
+          return;
         }
         resolve(out);
       };
@@ -56,32 +68,65 @@ function compressImageFile(file: File): Promise<string> {
 
 /**
  * Reads an image or PDF file into a cross-browser Data URL safe for Firestore (< 1MB doc limit).
- * Images are automatically compressed via canvas so phone photos sync cleanly across all browsers.
+ * Images are automatically compressed via canvas; PDFs > 620 KB are rejected with clear guidance.
  */
 export async function readPickedResultFile(file: File): Promise<PickedFilePayload> {
   const sizeLabel = formatFileSize(file.size);
+  const lowerName = file.name.toLowerCase();
+  const isImage =
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|webp|gif|bmp)$/i.test(lowerName);
 
-  if (file.type.startsWith('image/')) {
+  if (isImage) {
     const compressedUrl = await compressImageFile(file);
     return { url: compressedUrl, fileName: file.name, sizeLabel };
   }
 
+  if (file.size > 620 * 1024) {
+    throw new Error(
+      `फ़ाइल "${file.name}" का साइज ${sizeLabel} है (डायरेक्ट क्लाउड अपलोड सीमा 620 KB है)। कृपया PDF को कंप्रेस करें या Google Drive/PDF लिंक पेस्ट करें।`
+    );
+  }
+
   return new Promise((resolve, reject) => {
-    if (file.size <= 680 * 1024) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string' && reader.result) {
-          resolve({ url: reader.result, fileName: file.name, sizeLabel });
-        } else {
-          reject(new Error('Failed to read file'));
-        }
-      };
-      reader.onerror = () => reject(new Error('Failed to read file'));
-      reader.readAsDataURL(file);
-    } else {
-      // Fallback for large local videos/PDFs beyond 680 KB
-      resolve({ url: URL.createObjectURL(file), fileName: file.name, sizeLabel });
-    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result && reader.result.length <= 880_000) {
+        resolve({ url: reader.result, fileName: file.name, sizeLabel });
+      } else {
+        reject(
+          new Error(
+            'फ़ाइल क्लाउड साइज सीमा से बड़ी है — कृपया छोटी PDF चुनें या Google Drive लिंक पेस्ट करें।'
+          )
+        );
+      }
+    };
+    reader.onerror = () => reject(new Error('फ़ाइल पढ़ने में त्रुटि आई।'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Reads a short video clip (<= 550 KB) into a Data URL or rejects with clear YouTube/Drive link guidance.
+ */
+export async function readPickedVideoFile(file: File): Promise<PickedFilePayload> {
+  const sizeLabel = formatFileSize(file.size);
+  if (file.size > 550 * 1024) {
+    throw new Error(
+      `वीडियो "${file.name}" (${sizeLabel}) डायरेक्ट अपलोड सीमा (550 KB) से बड़ा है। कृपया वीडियो को YouTube (Unlisted/Public) या Google Drive पर अपलोड करके लिंक नीचे पेस्ट करें।`
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result && reader.result.length <= 880_000) {
+        resolve({ url: reader.result, fileName: file.name, sizeLabel });
+      } else {
+        reject(new Error('वीडियो डेटा क्लाउड सीमा से बड़ा है — कृपया YouTube लिंक पेस्ट करें।'));
+      }
+    };
+    reader.onerror = () => reject(new Error('वीडियो फ़ाइल पढ़ने में त्रुटि आई।'));
+    reader.readAsDataURL(file);
   });
 }
 

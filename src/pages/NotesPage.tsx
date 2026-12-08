@@ -67,8 +67,9 @@ export const NotesPage: React.FC<NotesPageProps> = ({ lang, notes }) => {
                 <h2 className="text-sm font-bold text-slate-900 truncate">
                   {isHi ? note.titleHi : note.titleEn}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
                   Size : {note.sizeMb} · {note.subject}
+                  {note.fileUrl ? (isHi ? ' · PDF संलग्न' : ' · PDF Attached') : ''}
                 </p>
               </div>
             </button>
@@ -121,7 +122,21 @@ export const NotesPage: React.FC<NotesPageProps> = ({ lang, notes }) => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="py-4 text-sm text-slate-700 leading-relaxed">{previewNote.previewText}</p>
+            <div className="py-4 space-y-3">
+              <p className="text-sm text-slate-700 leading-relaxed">{previewNote.previewText}</p>
+              {previewNote.fileUrl && previewNote.fileUrl.startsWith('data:application/pdf') && (
+                <iframe
+                  src={previewNote.fileUrl}
+                  title={previewNote.fileName || previewNote.titleEn}
+                  className="w-full h-64 rounded-xl border border-slate-200"
+                />
+              )}
+              {previewNote.fileName && (
+                <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+                  {isHi ? `फ़ाइल संलग्न: ${previewNote.fileName}` : `Attached file: ${previewNote.fileName}`}
+                </p>
+              )}
+            </div>
             <div className="pt-4 border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
@@ -136,7 +151,11 @@ export const NotesPage: React.FC<NotesPageProps> = ({ lang, notes }) => {
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-[#28157A] to-[#4C2CE0] rounded-xl cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                Download PDF Notes
+                {previewNote.fileUrl
+                  ? isHi
+                    ? 'असली PDF डाउनलोड / खोलें'
+                    : 'Download / Open PDF'
+                  : 'Download PDF Notes'}
               </button>
             </div>
           </div>

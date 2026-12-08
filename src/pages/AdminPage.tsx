@@ -64,7 +64,7 @@ import {
   TestSeries,
   TopperPosterSlide,
 } from '../types/academy';
-import { readPickedResultFile } from '../utils/offlineResultFile';
+import { readPickedResultFile, readPickedVideoFile } from '../utils/offlineResultFile';
 
 export interface AdminPageProps {
   lang: LanguageMode;
@@ -158,6 +158,7 @@ export interface AdminPageProps {
   isPrimaryFirebaseAdmin?: boolean;
   cloudSeeded?: boolean;
   cloudSyncWarning?: string;
+  unsyncedLocalCount?: number;
   onGoogleAdminSignIn?: () => Promise<void>;
   onGoogleAdminSignOut?: () => Promise<void>;
   onForceSyncToCloud?: () => Promise<void>;
@@ -286,6 +287,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   isFirebaseAdmin = false,
   isPrimaryFirebaseAdmin = false,
   cloudSyncWarning = '',
+  unsyncedLocalCount = 0,
   onGoogleAdminSignIn,
   onGoogleAdminSignOut,
   onForceSyncToCloud,
@@ -314,6 +316,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   // Navigation & toast
   const [section, setSection] = useState<AdminSection>('overview');
   const [statusMsg, setStatusMsg] = useState('');
+  const [uploadErrorMsg, setUploadErrorMsg] = useState('');
   const [confirmResetAll, setConfirmResetAll] = useState(false);
 
   // Category manager state
@@ -378,6 +381,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [notePages, setNotePages] = useState('32');
   const [noteSizeMb, setNoteSizeMb] = useState('3.2 MB');
   const [notePreview, setNotePreview] = useState('');
+  const [noteFileUrl, setNoteFileUrl] = useState('');
+  const [noteFileName, setNoteFileName] = useState('');
   const [editingNote, setEditingNote] = useState<StudyNote | null>(null);
 
   // 5. Tests, MCQ Questions & Results forms & Edit states
@@ -474,24 +479,57 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   // Cloud Sync & Co-Admin states
   const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
   const [forceSyncBusy, setForceSyncBusy] = useState(false);
+  const [syncInlineError, setSyncInlineError] = useState('');
   const [coAdminUid, setCoAdminUid] = useState('');
   const [coAdminEmail, setCoAdminEmail] = useState('');
 
+  useEffect(() => {
+    if (isFirebaseAdmin) {
+      setSyncInlineError('');
+    }
+  }, [isFirebaseAdmin]);
+
   const notify = (msg: string) => {
-    setStatusMsg(msg);
-    setTimeout(() => setStatusMsg(''), 3500);
+    setUploadErrorMsg('');
+    if (!isFirebaseAdmin) {
+      setStatusMsg(
+        isHi
+          ? `${msg} (अभी केवल इसी डिवाइस पर सेव — हर जगह भेजने के लिए 'Google से Sync चालू करें' दबाएं)`
+          : `${msg} (Saved locally only — click 'Connect Google Sync' to sync everywhere)`
+      );
+    } else {
+      setStatusMsg(msg);
+    }
+    setTimeout(() => setStatusMsg(''), 4500);
+  };
+
+  const notifyUploadError = (msg: string) => {
+    setStatusMsg('');
+    setUploadErrorMsg(msg);
+    setTimeout(() => setUploadErrorMsg(''), 7000);
   };
 
   const handleTriggerGoogleSync = async () => {
     if (!onGoogleAdminSignIn) return;
     setGateError('');
+    setSyncInlineError('');
     setGoogleAuthBusy(true);
     try {
       await onGoogleAdminSignIn();
-      notify(isHi ? 'Google Admin क्लाउड सिंक चालू हो गया!' : 'Google Admin Cloud Sync connected!');
+      setSyncInlineError('');
+      notify(
+        unsyncedLocalCount > 0
+          ? isHi
+            ? 'Google Admin Sync चालू हो गया और सभी पेंडिंग बदलाव Cloud पर भेज दिए गए!'
+            : 'Google Admin Sync connected and pending changes pushed to Cloud!'
+          : isHi
+            ? 'Google Admin क्लाउड सिंक चालू हो गया!'
+            : 'Google Admin Cloud Sync connected!'
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google Sign-In cancelled';
       setGateError(msg);
+      setSyncInlineError(msg);
     } finally {
       setGoogleAuthBusy(false);
     }
@@ -499,6 +537,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleForcePushCloud = async () => {
     if (!onForceSyncToCloud) return;
+    setSyncInlineError('');
     setForceSyncBusy(true);
     try {
       await onForceSyncToCloud();
@@ -508,7 +547,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           : 'All data pushed to cloud — visible across every browser!'
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Cloud sync failed');
+      const msg = err instanceof Error ? err.message : 'Cloud sync failed';
+      setSyncInlineError(msg);
+      notify(msg);
     } finally {
       setForceSyncBusy(false);
     }
@@ -1000,15 +1041,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     notify(isHi ? 'होम बैनर कोर्स स्लाइड जोड़ दी गई!' : 'Home hero course slide added!');
   };
 
-  const handleVideoFilePick = (
+  const handleVideoFilePick = async (
     e: React.ChangeEvent<HTMLInputElement>,
     mode: 'add' | 'edit'
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const objectUrl = URL.createObjectURL(file);
 
-    // Auto-detect video duration if possible
+    // Auto-detect video duration cleanly and revoke temp object URL
+    const probeUrl = URL.createObjectURL(file);
     const probe = document.createElement('video');
     probe.preload = 'metadata';
     probe.onloadedmetadata = () => {
@@ -1017,44 +1059,66 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         const secs = Math.floor(probe.duration % 60);
         const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
         if (mode === 'add') setClsDuration(formatted);
-        else setEditingClass((prev) => (prev ? { ...prev, durationLabel: formatted, durationMins: Math.max(1, mins) } : prev));
+        else
+          setEditingClass((prev) =>
+            prev ? { ...prev, durationLabel: formatted, durationMins: Math.max(1, mins) } : prev
+          );
       }
+      URL.revokeObjectURL(probeUrl);
     };
-    probe.src = objectUrl;
+    probe.onerror = () => URL.revokeObjectURL(probeUrl);
+    probe.src = probeUrl;
 
-    if (mode === 'add') {
-      setClsVideoUrl(objectUrl);
-      setClsVideoFileName(file.name);
-      if (!clsTitle.trim()) {
-        setClsTitle(file.name.replace(/\.[^/.]+$/, ''));
+    try {
+      const picked = await readPickedVideoFile(file);
+      if (mode === 'add') {
+        setClsVideoUrl(picked.url);
+        setClsVideoFileName(picked.fileName);
+        if (!clsTitle.trim()) {
+          setClsTitle(file.name.replace(/\.[^/.]+$/, ''));
+        }
+        notify(isHi ? `वीडियो अपलोड के लिए तैयार: ${picked.fileName}` : `Video ready: ${picked.fileName}`);
+      } else {
+        setEditingClass((prev) =>
+          prev ? { ...prev, videoUrl: picked.url, videoFileName: picked.fileName } : prev
+        );
+        notify(isHi ? `नया वीडियो तैयार: ${picked.fileName}` : `Video updated: ${picked.fileName}`);
       }
-      notify(isHi ? `वीडियो चुना गया: ${file.name}` : `Video selected: ${file.name}`);
-    } else {
-      setEditingClass((prev) =>
-        prev ? { ...prev, videoUrl: objectUrl, videoFileName: file.name } : prev
+    } catch (err) {
+      notifyUploadError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'वीडियो फ़ाइल बहुत बड़ी है — कृपया YouTube लिंक पेस्ट करें।'
+            : 'Video file too large for direct upload — please paste a YouTube or Drive URL.'
       );
-      notify(isHi ? `नया वीडियो चुना गया: ${file.name}` : `Video updated: ${file.name}`);
     }
   };
 
-  const handleThumbFilePick = (
+  const handleThumbFilePick = async (
     e: React.ChangeEvent<HTMLInputElement>,
     mode: 'add' | 'edit'
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) return;
+    try {
+      const picked = await readPickedResultFile(file);
       if (mode === 'add') {
-        setClsThumbnailUrl(dataUrl);
+        setClsThumbnailUrl(picked.url);
       } else {
-        setEditingClass((prev) => (prev ? { ...prev, thumbnailUrl: dataUrl } : prev));
+        setEditingClass((prev) => (prev ? { ...prev, thumbnailUrl: picked.url } : prev));
       }
       notify(isHi ? 'थंबनेल इमेज अपलोड हो गई!' : 'Thumbnail image uploaded!');
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      notifyUploadError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'थंबनेल इमेज अपलोड करने में त्रुटि आई।'
+            : 'Failed to compress thumbnail image.'
+      );
+    }
   };
 
   const handleAddClassSubmit = (e: React.FormEvent) => {
@@ -1130,10 +1194,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       author: 'GYAN DHARA Editorial',
       previewText:
         notePreview.trim() ||
-        'High-yield revision summary prepared by GYAN DHARA faculty.',
+        (noteFileName
+          ? `Attached PDF: ${noteFileName}`
+          : 'High-yield revision summary prepared by GYAN DHARA faculty.'),
+      fileUrl: noteFileUrl.trim() || undefined,
+      fileName: noteFileName || (noteFileUrl.trim() ? 'PDF / Drive Link' : undefined),
     });
     setNoteTitle('');
     setNotePreview('');
+    setNoteFileUrl('');
+    setNoteFileName('');
     notify(isHi ? 'नोट्स / PDF अपलोड हो गया!' : 'Study Note / PDF uploaded!');
   };
 
@@ -1534,84 +1604,116 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
       {/* Cross-Browser Cloud Live Sync Bar */}
       {isFirebaseAdmin ? (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-extrabold text-emerald-950 truncate">
-                {isHi
-                  ? `सभी ब्राउज़र लाइव सिंक चालू है (${firebaseUserEmail || 'Google Admin'})`
-                  : `Cross-Browser Live Sync Active (${firebaseUserEmail || 'Google Admin'})`}
-              </p>
-              <p className="text-[11px] text-emerald-800">
-                {isHi
-                  ? 'यहाँ जो भी रिजल्ट, पोस्टर या कोर्स अपलोड करेंगे वह हर ब्राउज़र और मोबाइल में तुरंत दिखेगा।'
-                  : 'Every result, poster, or course uploaded here syncs live to all browsers & devices.'}
-              </p>
+        <div className="space-y-2.5">
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-emerald-950 truncate">
+                  {isHi
+                    ? `सभी ब्राउज़र लाइव सिंक चालू है (${firebaseUserEmail || 'Google Admin'})`
+                    : `Cross-Browser Live Sync Active (${firebaseUserEmail || 'Google Admin'})`}
+                </p>
+                <p className="text-[11px] text-emerald-800">
+                  {unsyncedLocalCount > 0
+                    ? isHi
+                      ? `${unsyncedLocalCount} बदलाव अभी क्लाउड पर भेजे जाने बाकी हैं — 'अभी सारा डेटा Sync करें' दबाएं।`
+                      : `${unsyncedLocalCount} pending local edits — click 'Sync All Now' to upload.`
+                    : isHi
+                      ? 'यहाँ जो भी रिजल्ट, पोस्टर या कोर्स अपलोड करेंगे वह हर ब्राउज़र और मोबाइल में तुरंत दिखेगा।'
+                      : 'Every result, poster, or course uploaded here syncs live to all browsers & devices.'}
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={forceSyncBusy}
-              onClick={handleForcePushCloud}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl cursor-pointer whitespace-nowrap disabled:opacity-50"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              {forceSyncBusy
-                ? isHi
-                  ? 'सिंक हो रहा है...'
-                  : 'Syncing...'
-                : isHi
-                  ? 'अभी सारा डेटा Sync करें'
-                  : 'Sync All Now'}
-            </button>
-            {onGoogleAdminSignOut && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => void onGoogleAdminSignOut()}
-                className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer whitespace-nowrap"
+                disabled={forceSyncBusy}
+                onClick={handleForcePushCloud}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl cursor-pointer whitespace-nowrap disabled:opacity-50"
               >
-                {isHi ? 'Google बदलें' : 'Switch Google'}
+                <Upload className="w-3.5 h-3.5" />
+                {forceSyncBusy
+                  ? isHi
+                    ? 'सिंक हो रहा है...'
+                    : 'Syncing...'
+                  : unsyncedLocalCount > 0
+                    ? isHi
+                      ? `अभी Sync करें (${unsyncedLocalCount})`
+                      : `Sync All Now (${unsyncedLocalCount})`
+                    : isHi
+                      ? 'अभी सारा डेटा Sync करें'
+                      : 'Sync All Now'}
               </button>
-            )}
+              {onGoogleAdminSignOut && (
+                <button
+                  type="button"
+                  onClick={() => void onGoogleAdminSignOut()}
+                  className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  {isHi ? 'Google बदलें' : 'Switch Google'}
+                </button>
+              )}
+            </div>
           </div>
+
+          {(syncInlineError || cloudSyncWarning) && (
+            <div className="bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 text-xs font-semibold text-rose-800 flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{syncInlineError || cloudSyncWarning}</span>
+            </div>
+          )}
         </div>
       ) : (
-        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="text-xs sm:text-sm font-extrabold text-amber-950">
-              {isHi
-                ? '⚠️ सभी ब्राउज़र में अपडेट भेजने के लिए Google Admin Sync चालू करें'
-                : '⚠️ Connect Google Admin Sync to update across all browsers'}
-            </p>
-            <p className="text-xs text-amber-900">
-              {cloudSyncWarning ||
-                (firebaseUserEmail
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs sm:text-sm font-extrabold text-amber-950">
+                  {isHi
+                    ? '⚠️ सभी ब्राउज़र में अपडेट भेजने के लिए Google Admin Sync चालू करें'
+                    : '⚠️ Connect Google Admin Sync to update across all browsers'}
+                </p>
+                {unsyncedLocalCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">
+                    {isHi ? `${unsyncedLocalCount} लोकल बदलाव पेंडिंग` : `${unsyncedLocalCount} pending`}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-amber-900">
+                {firebaseUserEmail
                   ? isHi
                     ? `जुड़ा खाता (${firebaseUserEmail}) Admin लिस्ट में नहीं है। मुख्य Admin Gmail से लॉगिन करें या Security टैब में UID जुड़वाएं।`
                     : `Signed-in account (${firebaseUserEmail}) is not authorized as Admin yet.`
                   : isHi
                     ? 'अभी बदलाव केवल इसी ब्राउज़र में रहेंगे। 1 क्लिक में Google से जुड़ने पर हर ब्राउज़र और मोबाइल में अपडेट दिखेगा।'
-                    : 'Right now edits save only on this browser. Sign in with Google in 1 click so updates appear on all browsers.')}
-            </p>
+                    : 'Right now edits save only on this browser. Sign in with Google in 1 click so updates appear on all browsers.'}
+              </p>
+            </div>
+            {onGoogleAdminSignIn && (
+              <button
+                type="button"
+                disabled={googleAuthBusy}
+                onClick={handleTriggerGoogleSync}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white bg-gradient-to-r from-[#28157A] to-[#4C2CE0] rounded-xl shadow-sm hover:opacity-95 cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                {googleAuthBusy
+                  ? isHi
+                    ? 'कनेक्ट हो रहा है...'
+                    : 'Connecting...'
+                  : isHi
+                    ? 'Google से Sync चालू करें'
+                    : 'Connect Google Sync'}
+              </button>
+            )}
           </div>
-          {onGoogleAdminSignIn && (
-            <button
-              type="button"
-              disabled={googleAuthBusy}
-              onClick={handleTriggerGoogleSync}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white bg-gradient-to-r from-[#28157A] to-[#4C2CE0] rounded-xl shadow-sm hover:opacity-95 cursor-pointer whitespace-nowrap disabled:opacity-50"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              {googleAuthBusy
-                ? isHi
-                  ? 'कनेक्ट हो रहा है...'
-                  : 'Connecting...'
-                : isHi
-                  ? 'Google से Sync चालू करें'
-                  : 'Connect Google Sync'}
-            </button>
+
+          {(syncInlineError || cloudSyncWarning) && (
+            <div className="bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-rose-800 flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{syncInlineError || cloudSyncWarning}</span>
+            </div>
           )}
         </div>
       )}
@@ -1639,9 +1741,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         })}
       </div>
 
+      {uploadErrorMsg && (
+        <div className="p-3.5 rounded-xl border border-rose-300 bg-rose-50 text-xs font-bold text-rose-800 flex items-start gap-2">
+          <ShieldAlert className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+          <span>{uploadErrorMsg}</span>
+        </div>
+      )}
+
       {statusMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+            isFirebaseAdmin
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-amber-50 border-amber-300 text-amber-900'
+          }`}
+        >
+          {isFirebaseAdmin ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600" />
+          )}
           <span>{statusMsg}</span>
         </div>
       )}
@@ -2706,9 +2825,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       accept="image/*"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if (!file) return;
-                        const picked = await readPickedResultFile(file);
-                        setEditingSlide((prev) => (prev ? { ...prev, imageUrl: picked.url } : prev));
+                        try {
+                          const picked = await readPickedResultFile(file);
+                          setEditingSlide((prev) => (prev ? { ...prev, imageUrl: picked.url } : prev));
+                          notify(isHi ? 'स्लाइड फोटो अपलोड हो गया!' : 'Slide photo uploaded!');
+                        } catch (err) {
+                          notifyUploadError(
+                            err instanceof Error ? err.message : 'Failed to process slide image.'
+                          );
+                        }
                       }}
                       className="hidden"
                     />
@@ -2808,10 +2935,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       accept="image/*"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if (!file) return;
-                        const picked = await readPickedResultFile(file);
-                        setSlideImageUrl(picked.url);
-                        notify(isHi ? 'स्लाइड फोटो चुना गया!' : 'Slide photo selected!');
+                        try {
+                          const picked = await readPickedResultFile(file);
+                          setSlideImageUrl(picked.url);
+                          notify(isHi ? 'स्लाइड फोटो चुना गया!' : 'Slide photo selected!');
+                        } catch (err) {
+                          notifyUploadError(
+                            err instanceof Error ? err.message : 'Failed to process slide image.'
+                          );
+                        }
                       }}
                       className="hidden"
                     />
@@ -3128,7 +3262,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                     <Video className="w-4 h-4 text-[#3B21A8]" />
-                    {isHi ? 'वीडियो फाइल चुनें या YouTube लिंक डालें' : 'Upload Video File or Paste Video/YouTube URL'}
+                    {isHi ? 'छोटी वीडियो क्लिप (≤ 550 KB) या YouTube लिंक डालें' : 'Upload Small Clip (≤ 550 KB) or Paste YouTube/Video URL'}
                   </span>
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#3B21A8] rounded-lg hover:bg-[#28157A] cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
@@ -3136,7 +3270,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <input
                       type="file"
                       accept="video/*"
-                      onChange={(e) => handleVideoFilePick(e, 'add')}
+                      onChange={(e) => void handleVideoFilePick(e, 'add')}
                       className="hidden"
                     />
                   </label>
@@ -3150,12 +3284,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <input
                   type="text"
-                  value={clsVideoUrl.startsWith('blob:') ? '' : clsVideoUrl}
+                  value={clsVideoUrl.startsWith('blob:') || clsVideoUrl.startsWith('data:') ? '' : clsVideoUrl}
                   onChange={(e) => {
                     setClsVideoUrl(e.target.value);
                     setClsVideoFileName('');
                   }}
-                  placeholder={isHi ? 'या YouTube / MP4 वीडियो लिंक पेस्ट करें (https://...)' : 'Or paste YouTube / MP4 Video URL'}
+                  placeholder={isHi ? 'यहाँ YouTube / MP4 वीडियो लिंक पेस्ट करें (https://...)' : 'Paste YouTube / MP4 Video URL (https://...)'}
                   className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
                 />
               </div>
@@ -3432,7 +3566,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 />
                 <input
                   type="text"
-                  value={editingClass.videoUrl ?? ''}
+                  value={
+                    editingClass.videoUrl &&
+                    !editingClass.videoUrl.startsWith('blob:') &&
+                    !editingClass.videoUrl.startsWith('data:')
+                      ? editingClass.videoUrl
+                      : ''
+                  }
                   onChange={(e) => setEditingClass({ ...editingClass, videoUrl: e.target.value })}
                   placeholder="Video / YouTube URL"
                   className="px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl sm:col-span-2"
@@ -3440,11 +3580,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="flex items-center gap-2">
                   <label className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-white bg-[#3B21A8] rounded-xl cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    Video File
+                    Video Clip
                     <input
                       type="file"
                       accept="video/*"
-                      onChange={(e) => handleVideoFilePick(e, 'edit')}
+                      onChange={(e) => void handleVideoFilePick(e, 'edit')}
                       className="hidden"
                     />
                   </label>
@@ -3454,7 +3594,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={(e) => handleThumbFilePick(e, 'edit')}
+                      onChange={(e) => void handleThumbFilePick(e, 'edit')}
                       className="hidden"
                     />
                   </label>
@@ -3653,6 +3793,53 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 />
               </div>
             </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-dashed border-indigo-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-[#3B21A8]" />
+                  {isHi
+                    ? 'असली PDF फ़ाइल अपलोड करें (≤ 620 KB) या Google Drive लिंक डालें'
+                    : 'Upload PDF File (≤ 620 KB) or Paste Google Drive / PDF URL'}
+                </span>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#3B21A8] rounded-lg hover:bg-[#28157A] cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {noteFileName || (isHi ? 'PDF चुनें' : 'Choose PDF')}
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const picked = await readPickedResultFile(file);
+                        setNoteFileUrl(picked.url);
+                        setNoteFileName(picked.fileName);
+                        setNoteSizeMb(picked.sizeLabel);
+                        if (!noteTitle.trim()) {
+                          setNoteTitle(file.name.replace(/\.[^/.]+$/, ''));
+                        }
+                        notify(isHi ? `PDF तैयार है: ${picked.fileName}` : `PDF ready: ${picked.fileName}`);
+                      } catch (err) {
+                        notifyUploadError(err instanceof Error ? err.message : 'PDF upload failed');
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <input
+                type="url"
+                value={noteFileUrl.startsWith('data:') ? '' : noteFileUrl}
+                onChange={(e) => {
+                  setNoteFileUrl(e.target.value);
+                  setNoteFileName(e.target.value.trim() ? 'Google Drive / PDF Link' : '');
+                }}
+                placeholder={isHi ? 'या Google Drive / PDF लिंक पेस्ट करें (https://...)' : 'Or paste Google Drive / PDF download link'}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+              />
+            </div>
+
             <textarea
               rows={2}
               value={notePreview}
@@ -3738,6 +3925,55 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 placeholder="Preview text"
                 className="w-full p-3 text-sm bg-white border border-indigo-200 rounded-xl"
               />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#3B21A8] bg-white border border-indigo-200 rounded-xl cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {editingNote.fileName || (isHi ? 'PDF बदलें / अपलोड' : 'Upload / Replace PDF')}
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const picked = await readPickedResultFile(file);
+                        setEditingNote((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                fileUrl: picked.url,
+                                fileName: picked.fileName,
+                                sizeMb: picked.sizeLabel,
+                              }
+                            : prev
+                        );
+                        notify(isHi ? `PDF तैयार है: ${picked.fileName}` : `PDF ready: ${picked.fileName}`);
+                      } catch (err) {
+                        notifyUploadError(err instanceof Error ? err.message : 'PDF upload failed');
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                <input
+                  type="url"
+                  value={
+                    editingNote.fileUrl && !editingNote.fileUrl.startsWith('data:')
+                      ? editingNote.fileUrl
+                      : ''
+                  }
+                  onChange={(e) =>
+                    setEditingNote({
+                      ...editingNote,
+                      fileUrl: e.target.value,
+                      fileName: e.target.value.trim() ? 'Google Drive / PDF Link' : undefined,
+                    })
+                  }
+                  placeholder={isHi ? 'या PDF / Google Drive लिंक...' : 'Or PDF / Drive URL...'}
+                  className="flex-1 min-w-[180px] px-3 py-2 text-xs bg-white border border-indigo-200 rounded-xl"
+                />
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -5438,6 +5674,53 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </button>
             </form>
           </div>
+        </div>
+      )}
+
+      {(!isFirebaseAdmin || unsyncedLocalCount > 0 || Boolean(syncInlineError || cloudSyncWarning)) && (
+        <div className="sticky bottom-3 z-30 mx-auto max-w-3xl rounded-2xl border-2 border-amber-300 bg-amber-50/95 backdrop-blur-sm shadow-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-extrabold text-amber-950">
+              {!isFirebaseAdmin
+                ? isHi
+                  ? `⚠️ क्लाउड सिंक बंद है — बदलाव केवल इसी ब्राउज़र में हैं${unsyncedLocalCount > 0 ? ` (${unsyncedLocalCount} पेंडिंग)` : ''}`
+                  : `⚠️ Cloud Sync offline — edits saved locally only${unsyncedLocalCount > 0 ? ` (${unsyncedLocalCount} pending)` : ''}`
+                : syncInlineError || cloudSyncWarning
+                  ? syncInlineError || cloudSyncWarning
+                  : isHi
+                    ? `${unsyncedLocalCount} लोकल बदलाव क्लाउड पर भेजना बाकी हैं`
+                    : `${unsyncedLocalCount} local changes waiting to sync`}
+            </p>
+          </div>
+          {!isFirebaseAdmin && onGoogleAdminSignIn ? (
+            <button
+              type="button"
+              disabled={googleAuthBusy}
+              onClick={handleTriggerGoogleSync}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-gradient-to-r from-[#28157A] to-[#4C2CE0] rounded-xl shadow-xs cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              {googleAuthBusy
+                ? isHi
+                  ? 'कनेक्ट हो रहा है...'
+                  : 'Connecting...'
+                : isHi
+                  ? 'Google से Sync चालू करें'
+                  : 'Connect Google Sync'}
+            </button>
+          ) : (
+            onForceSyncToCloud && (
+              <button
+                type="button"
+                disabled={forceSyncBusy}
+                onClick={handleForcePushCloud}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {forceSyncBusy ? (isHi ? 'सिंक हो रहा है...' : 'Syncing...') : isHi ? 'अभी Sync करें' : 'Sync Now'}
+              </button>
+            )
+          )}
         </div>
       )}
 
