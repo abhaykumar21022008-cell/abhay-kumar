@@ -160,6 +160,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
   const displayName = isLoggedIn ? authSession.name || profile.name : appConfig.brandName;
   const firstName = (authSession.name || profile.name || 'User').trim().split(/\s+/)[0];
   const initialLetter = (firstName[0] || 'U').toUpperCase();
+  const activePhotoUrl = profile.photoUrl || (isLoggedIn ? authSession.photoUrl : undefined);
 
   const bottomTabs: {
     route: PageRoute;
@@ -185,10 +186,10 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           }}
           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
         >
-          {isLoggedIn && authSession.photoUrl ? (
+          {isLoggedIn && activePhotoUrl ? (
             <div className="relative shrink-0">
               <img
-                src={authSession.photoUrl}
+                src={activePhotoUrl}
                 alt={displayName}
                 referrerPolicy="no-referrer"
                 className="w-10 h-10 rounded-full object-cover border-2 border-white/80"
@@ -438,9 +439,9 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                 aria-label="Open signed in profile"
               >
                 <div className="relative">
-                  {authSession.photoUrl ? (
+                  {activePhotoUrl ? (
                     <img
-                      src={authSession.photoUrl}
+                      src={activePhotoUrl}
                       alt={firstName}
                       referrerPolicy="no-referrer"
                       className="w-6 h-6 rounded-full object-cover"

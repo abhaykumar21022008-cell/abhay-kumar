@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { AdminAiQuizStudio } from '../components/AdminAiQuizStudio';
 import { AdminBoardResultManager } from '../components/AdminBoardResultManager';
+import { AdminLoginUsersManager } from '../components/AdminLoginUsersManager';
 import { AdminTopperPosterManager } from '../components/AdminTopperPosterManager';
 import { GyanDharaLogo } from '../components/GyanDharaLogo';
 import { PaymentReceiptModal } from '../components/PaymentReceiptModal';
@@ -50,6 +51,7 @@ import {
   HomeworkItem,
   LanguageMode,
   LiveSession,
+  LoginUserRecord,
   ManagedUser,
   McqQuestion,
   NoticeItem,
@@ -81,6 +83,10 @@ export interface AdminPageProps {
   onToggleUserFee: (id: string) => void;
   onToggleUserActive: (id: string) => void;
   onDeleteUser: (id: string) => void;
+  loginUsers?: LoginUserRecord[];
+  primaryAdminEmail?: string;
+  onToggleBlockLoginUser?: (user: LoginUserRecord, reason?: string) => Promise<void> | void;
+  onDeleteLoginUser?: (user: LoginUserRecord) => Promise<void> | void;
   courses: Course[];
   onAddCourse: (course: Course) => void;
   onUpdateCourse: (course: Course) => void;
@@ -211,6 +217,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onToggleUserFee,
   onToggleUserActive,
   onDeleteUser,
+  loginUsers = [],
+  primaryAdminEmail = 'abhaykumar21022008@gmail.com',
+  onToggleBlockLoginUser,
+  onDeleteLoginUser,
   courses,
   onAddCourse,
   onUpdateCourse,
@@ -963,7 +973,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     { id: 'results', labelHi: 'ऑफलाइन रिजल्ट चढ़ाएं', labelEn: 'Upload Results', icon: Award },
     { id: 'payments', labelHi: 'पेमेंट व रसीद', labelEn: 'Payments & Fees', icon: CreditCard },
     { id: 'classes', labelHi: 'क्लास अपलोड व लाइव', labelEn: 'Upload Class & Live', icon: Upload },
-    { id: 'users', labelHi: 'यूजर्स', labelEn: 'Users', icon: Users },
+    { id: 'users', labelHi: `यूजर्स व लॉगिन (${loginUsers.length})`, labelEn: `Users (${loginUsers.length})`, icon: Users },
     { id: 'courses', labelHi: 'कोर्सेज', labelEn: 'Courses', icon: BookOpen },
     { id: 'notes', labelHi: 'नोट्स / PDF', labelEn: 'Notes & PDF', icon: FileText },
     { id: 'tests', labelHi: 'टेस्ट व क्विज़', labelEn: 'Tests & Quiz', icon: ClipboardCheck },
@@ -1971,8 +1981,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {[
+              { label: isHi ? 'लॉगिन किए गए यूजर्स' : 'Logged-In Users', count: loginUsers.length, tab: 'users' as AdminSection },
               { label: isHi ? 'पेमेंट व रसीदें' : 'Payment Records', count: payments.length, tab: 'payments' as AdminSection },
-              { label: isHi ? 'यूजर्स (छात्र/शिक्षक)' : 'Users', count: managedUsers.length, tab: 'users' as AdminSection },
+              { label: isHi ? 'यूजर्स (छात्र/शिक्षक)' : 'Users Directory', count: managedUsers.length, tab: 'users' as AdminSection },
               { label: isHi ? 'कोर्सेज व बैच' : 'Courses', count: courses.length, tab: 'courses' as AdminSection },
               { label: isHi ? 'रिकॉर्डेड क्लास' : 'Recorded Classes', count: classes.length, tab: 'classes' as AdminSection },
               { label: isHi ? 'लाइव सेशन' : 'Live Sessions', count: liveSessions.length, tab: 'classes' as AdminSection },
@@ -2414,9 +2425,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         );
       })()}
 
-      {/* 1. USERS (Add + Edit + Delete) */}
+      {/* 1. USERS (Logged-In Accounts + Directory Add/Edit/Delete) */}
       {section === 'users' && (
         <div className="space-y-5">
+          <AdminLoginUsersManager
+            lang={lang}
+            loginUsers={loginUsers}
+            primaryAdminEmail={primaryAdminEmail}
+            currentAdminUid={firebaseUserUid}
+            onToggleBlockUser={onToggleBlockLoginUser ?? (() => {})}
+            onDeleteLoginUser={onDeleteLoginUser ?? (() => {})}
+            onNotify={notify}
+          />
+
           <form onSubmit={handleAddUserSubmit} className="bg-white rounded-2xl border border-indigo-100 p-5 space-y-4">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-[#3B21A8]" />

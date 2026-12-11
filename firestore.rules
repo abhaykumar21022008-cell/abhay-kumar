@@ -25,10 +25,8 @@ service cloud.firestore {
     }
 
     function isPrimaryAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'abhaykumaryadav16102005@gmail.com' ||
-        request.auth.token.email == 'abhaykumar21022008@gmail.com'
-      );
+      return isVerifiedUser() &&
+        request.auth.token.email == 'abhaykumar21022008@gmail.com';
     }
 
     function isAdmin() {
@@ -540,6 +538,46 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidLoginUser(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'email', 'phone', 'role', 'loginMethod',
+          'status', 'firstLoginAt', 'lastLoginAt', 'loginCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'name', 'email', 'phone', 'role', 'loginMethod',
+          'photoUrl', 'batch', 'rollNumber', 'status', 'blockedReason',
+          'firstLoginAt', 'lastLoginAt', 'loginCount', 'deviceHint', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        (!('uid' in data) || isValidId(data.uid)) &&
+        isValidStr(data.name, 1, 160) &&
+        isValidStr(data.email, 0, 160) &&
+        isValidStr(data.phone, 0, 40) &&
+        data.role in ['student', 'teacher', 'admin'] &&
+        data.loginMethod in ['google', 'account', 'whatsapp'] &&
+        isValidOptStr(data, 'photoUrl', 450000) &&
+        isValidOptStr(data, 'batch', 160) &&
+        isValidOptStr(data, 'rollNumber', 80) &&
+        data.status in ['active', 'blocked'] &&
+        isValidOptStr(data, 'blockedReason', 300) &&
+        isValidStr(data.firstLoginAt, 1, 80) &&
+        isValidStr(data.lastLoginAt, 1, 80) &&
+        data.loginCount is number &&
+        data.loginCount >= 1 &&
+        data.loginCount <= 1000000 &&
+        isValidOptStr(data, 'deviceHint', 160) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidBlockedIdentity(data) {
+      return data.keys().hasAll(['id', 'blocked', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'blocked', 'reason', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.blocked == true &&
+        isValidOptStr(data, 'reason', 300) &&
+        data.updatedAt == request.time;
+    }
+
     // Collection Rules
     match /test/{docId} {
       allow get: if isValidId(docId) && docId == 'connection';
@@ -704,6 +742,49 @@ service cloud.firestore {
       );
       allow update: if isValidId(ticketId) && isValidSupportTicket(incoming()) && isAdmin() && incoming().id == existing().id;
       allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    match /login_users/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isSignedIn() && request.auth.uid == userId));
+      allow list: if isPrimaryAdmin();
+      allow create: if isValidId(userId) && isValidLoginUser(incoming()) && incoming().id == userId && (
+        isAdmin() ||
+        (
+          isVerifiedUser() &&
+          userId == request.auth.uid &&
+          ('uid' in incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().role in ['student', 'teacher'] &&
+          incoming().status == 'active' &&
+          !('blockedReason' in incoming())
+        )
+      );
+      allow update: if isValidId(userId) && isValidLoginUser(incoming()) && incoming().id == existing().id && (
+        isAdmin() ||
+        (
+          isVerifiedUser() &&
+          userId == request.auth.uid &&
+          ('uid' in incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().firstLoginAt == existing().firstLoginAt &&
+          existing().status == 'active' &&
+          incoming().status == 'active' &&
+          !('blockedReason' in incoming()) &&
+          incoming().role in ['student', 'teacher'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'email', 'phone', 'role', 'loginMethod', 'photoUrl',
+            'batch', 'rollNumber', 'lastLoginAt', 'loginCount', 'deviceHint', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /blocked_identities/{identityKey} {
+      allow get: if isValidId(identityKey);
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(identityKey) && isValidBlockedIdentity(incoming()) && incoming().id == identityKey;
+      allow delete: if isAdmin() && isValidId(identityKey);
     }
   }
 }

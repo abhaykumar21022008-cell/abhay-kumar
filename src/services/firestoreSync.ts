@@ -17,6 +17,7 @@ import {
   HeroCourseSlide,
   HomeworkItem,
   LiveSession,
+  LoginUserRecord,
   ManagedUser,
   McqQuestion,
   NoticeItem,
@@ -454,6 +455,65 @@ export function serializeManagedUser(u: ManagedUser, order: number) {
     feeStatus: u.feeStatus === 'Pending' ? 'Pending' : 'Paid',
     active: Boolean(u.active),
     order,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export function serializeLoginUser(u: LoginUserRecord) {
+  const id = safeId(u.id, 'lusr');
+  const photoUrl = clampMediaUrl(u.photoUrl, 440000);
+  return omitUndefined({
+    id,
+    uid: u.uid ? clampStr(u.uid, 128) : undefined,
+    name: clampStr(u.name, 160, 'Student').trim() || 'Student',
+    email: clampStr(u.email, 160),
+    phone: clampStr(u.phone, 40),
+    role: u.role === 'admin' || u.role === 'teacher' ? u.role : 'student',
+    loginMethod:
+      u.loginMethod === 'google' || u.loginMethod === 'whatsapp' ? u.loginMethod : 'account',
+    photoUrl,
+    batch: u.batch ? clampStr(u.batch, 160) : undefined,
+    rollNumber: u.rollNumber ? clampStr(u.rollNumber, 80) : undefined,
+    status: u.status === 'blocked' ? 'blocked' : 'active',
+    blockedReason: u.blockedReason ? clampStr(u.blockedReason, 300) : undefined,
+    firstLoginAt: clampStr(u.firstLoginAt, 80, new Date().toISOString()),
+    lastLoginAt: clampStr(u.lastLoginAt, 80, new Date().toISOString()),
+    loginCount: Math.max(1, Math.min(1000000, Number(u.loginCount) || 1)),
+    deviceHint: u.deviceHint ? clampStr(u.deviceHint, 160) : undefined,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export function deserializeLoginUser(raw: Record<string, unknown>): LoginUserRecord {
+  const roleRaw = raw.role;
+  const methodRaw = raw.loginMethod;
+  return {
+    id: String(raw.id || ''),
+    uid: typeof raw.uid === 'string' && raw.uid ? raw.uid : undefined,
+    name: String(raw.name || 'Student'),
+    email: String(raw.email || ''),
+    phone: String(raw.phone || ''),
+    role: roleRaw === 'admin' || roleRaw === 'teacher' ? roleRaw : 'student',
+    loginMethod:
+      methodRaw === 'google' || methodRaw === 'whatsapp' ? methodRaw : 'account',
+    photoUrl: typeof raw.photoUrl === 'string' && raw.photoUrl ? raw.photoUrl : undefined,
+    batch: typeof raw.batch === 'string' && raw.batch ? raw.batch : undefined,
+    rollNumber: typeof raw.rollNumber === 'string' && raw.rollNumber ? raw.rollNumber : undefined,
+    status: raw.status === 'blocked' ? 'blocked' : 'active',
+    blockedReason:
+      typeof raw.blockedReason === 'string' && raw.blockedReason ? raw.blockedReason : undefined,
+    firstLoginAt: String(raw.firstLoginAt || new Date().toISOString()),
+    lastLoginAt: String(raw.lastLoginAt || new Date().toISOString()),
+    loginCount: Math.max(1, Number(raw.loginCount || 1)),
+    deviceHint: typeof raw.deviceHint === 'string' && raw.deviceHint ? raw.deviceHint : undefined,
+  };
+}
+
+export function serializeBlockedIdentity(id: string, reason?: string) {
+  return omitUndefined({
+    id: safeId(id, 'blk'),
+    blocked: true,
+    reason: reason ? clampStr(reason, 300) : undefined,
     updatedAt: serverTimestamp(),
   });
 }

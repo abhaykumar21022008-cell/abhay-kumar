@@ -1,14 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Camera,
   CheckCircle2,
   CreditCard,
+  Loader2,
   LogIn,
   LogOut,
   Pencil,
   Receipt,
   Save,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
+import { compressAvatarPhoto } from '../utils/userDirectory';
 import { PaymentReceiptModal } from '../components/PaymentReceiptModal';
 import { ASSETS } from '../data/academyData';
 import {
@@ -31,6 +35,7 @@ interface ProfilePageProps {
   courses: Course[];
   payments: PaymentRecord[];
   onUpdateProfile: (updated: StudentProfile) => void;
+  onUpdatePhoto?: (photoUrl: string | undefined) => void;
   onNavigate: (route: PageRoute) => void;
   onLogout: () => Promise<void> | void;
 }
@@ -45,10 +50,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   courses,
   payments,
   onUpdateProfile,
+  onUpdatePhoto,
   onNavigate,
   onLogout,
 }) => {
   const isHi = lang === 'hi';
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [form, setForm] = useState<StudentProfile>(profile);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -73,7 +82,32 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setTimeout(() => setSaved(false), 2500);
   };
 
-  const avatarSrc = (isLoggedIn && authSession.photoUrl) || ASSETS.studentAvatar;
+  const customPhoto = profile.photoUrl || (isLoggedIn ? authSession.photoUrl : undefined);
+  const avatarSrc = customPhoto || ASSETS.studentAvatar;
+
+  const handlePickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onUpdatePhoto) return;
+    setPhotoError('');
+    setPhotoBusy(true);
+    try {
+      const dataUrl = await compressAvatarPhoto(file);
+      onUpdatePhoto(dataUrl);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'फोटो अपलोड करने में समस्या आई।'
+            : 'Failed to update photo.'
+      );
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
@@ -88,12 +122,60 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           <Pencil className="w-4 h-4" />
         </button>
 
-        <img
-          src={avatarSrc}
-          alt={profile.name}
-          referrerPolicy="no-referrer"
-          className="w-24 h-24 rounded-full object-cover border-4 border-indigo-100 mx-auto"
-        />
+        <div className="relative inline-block">
+          <img
+            src={avatarSrc}
+            alt={profile.name}
+            referrerPolicy="no-referrer"
+            className="w-24 h-24 rounded-full object-cover border-4 border-indigo-100 mx-auto"
+          />
+          {onUpdatePhoto && (
+            <button
+              type="button"
+              disabled={photoBusy}
+              onClick={() => photoInputRef.current?.click()}
+              title={isHi ? 'फोटो लगाएं / बदलें' : 'Add / Change Photo'}
+              className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#28157A] text-white border-2 border-white shadow-sm hover:bg-[#4C2CE0] flex items-center justify-center cursor-pointer disabled:opacity-60"
+            >
+              {photoBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+            </button>
+          )}
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePickPhoto}
+            className="hidden"
+          />
+        </div>
+
+        {onUpdatePhoto && (
+          <div className="mt-2.5 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={photoBusy}
+              onClick={() => photoInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3B21A8] bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1 rounded-full cursor-pointer disabled:opacity-60"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              {customPhoto ? (isHi ? 'फोटो बदलें' : 'Change Photo') : isHi ? 'फोटो लगाएं' : 'Add Photo'}
+            </button>
+            {customPhoto && (
+              <button
+                type="button"
+                onClick={() => onUpdatePhoto(undefined)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1 rounded-full cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                {isHi ? 'हटाएं' : 'Remove'}
+              </button>
+            )}
+          </div>
+        )}
+        {photoError && (
+          <p className="mt-2 text-xs font-semibold text-rose-700">{photoError}</p>
+        )}
+
         <h1 className="text-xl font-bold text-slate-900 mt-3">
           {isLoggedIn ? authSession.name || profile.name : profile.name}
         </h1>

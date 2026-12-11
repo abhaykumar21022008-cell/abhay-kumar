@@ -231,6 +231,7 @@ export interface StudentProfile {
   streakDays: number;
   weeklyHours: number;
   overallProgress: number;
+  photoUrl?: string;
 }
 
 export interface SupportTicket {
@@ -250,6 +251,25 @@ export interface ManagedUser {
   batch: string;
   feeStatus: 'Paid' | 'Pending';
   active: boolean;
+}
+
+export interface LoginUserRecord {
+  id: string;
+  uid?: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  loginMethod: 'google' | 'account' | 'whatsapp';
+  photoUrl?: string;
+  batch?: string;
+  rollNumber?: string;
+  status: 'active' | 'blocked';
+  blockedReason?: string;
+  firstLoginAt: string;
+  lastLoginAt: string;
+  loginCount: number;
+  deviceHint?: string;
 }
 
 export interface AppConfig {

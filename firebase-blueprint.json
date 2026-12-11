@@ -598,6 +598,55 @@
       },
       "required": ["id", "subject", "category", "message", "createdAt", "status", "order", "updatedAt"]
     },
+    "LoginUserRecord": {
+      "title": "LoginUserRecord",
+      "description": "Logged-in or signed-up user profile & activity record visible in Admin Panel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "loginMethod": { "type": "string", "enum": ["google", "account", "whatsapp"] },
+        "photoUrl": { "type": "string", "maxLength": 450000 },
+        "batch": { "type": "string", "maxLength": 160 },
+        "rollNumber": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "blocked"] },
+        "blockedReason": { "type": "string", "maxLength": 300 },
+        "firstLoginAt": { "type": "string", "maxLength": 80 },
+        "lastLoginAt": { "type": "string", "maxLength": 80 },
+        "loginCount": { "type": "number" },
+        "deviceHint": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "email",
+        "phone",
+        "role",
+        "loginMethod",
+        "status",
+        "firstLoginAt",
+        "lastLoginAt",
+        "loginCount",
+        "updatedAt"
+      ]
+    },
+    "BlockedIdentity": {
+      "title": "BlockedIdentity",
+      "description": "PII-free SHA-256 hashed identity block marker managed by Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blocked": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "blocked", "updatedAt"]
+    },
     "AdminUser": {
       "title": "AdminUser",
       "description": "Authorized Firebase UID for cross-browser admin writes.",
@@ -680,6 +729,14 @@
     "/managed_users/{userId}": {
       "schema": { "$ref": "#/entities/ManagedUser" },
       "description": "Admin-managed student/teacher directory (PII protected)."
+    },
+    "/login_users/{userId}": {
+      "schema": { "$ref": "#/entities/LoginUserRecord" },
+      "description": "Logged-in user profiles & activity records (Admin + self owner protected)."
+    },
+    "/blocked_identities/{identityKey}": {
+      "schema": { "$ref": "#/entities/BlockedIdentity" },
+      "description": "Hashed blocklist entries checked during login without exposing PII."
     },
     "/payments/{paymentId}": {
       "schema": { "$ref": "#/entities/PaymentRecord" },

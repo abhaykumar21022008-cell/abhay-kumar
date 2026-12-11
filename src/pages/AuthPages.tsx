@@ -17,42 +17,7 @@ import {
 } from 'lucide-react';
 import { GyanDharaLogo } from '../components/GyanDharaLogo';
 import { AuthSession, LanguageMode, PageRoute, UserRole } from '../types/academy';
-
-const ACCOUNTS_STORAGE_KEY = 'gd_registered_accounts_v1';
-
-interface StoredAccount {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-  role: UserRole;
-}
-
-function loadAccounts(): StoredAccount[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StoredAccount[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveAccount(acc: StoredAccount): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const existing = loadAccounts().filter(
-      (item) =>
-        item.email.toLowerCase() !== acc.email.toLowerCase() &&
-        (!acc.phone || item.phone !== acc.phone)
-    );
-    localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify([acc, ...existing].slice(0, 30)));
-  } catch {
-    // ignore storage errors
-  }
-}
+import { loadRegisteredAccounts, saveRegisteredAccount } from '../utils/userDirectory';
 
 interface AuthPagesProps {
   mode: 'login' | 'signup';
@@ -60,11 +25,19 @@ interface AuthPagesProps {
   isLoggedIn: boolean;
   authSession: AuthSession;
   isFirebaseAdmin: boolean;
+  authBlockNotice?: string;
+  onClearBlockNotice?: () => void;
   onNavigate: (route: PageRoute) => void;
   onAuthSuccess: (
     role: UserRole,
-    details?: { name?: string; email?: string; phone?: string; method?: 'account' | 'google' }
-  ) => void;
+    details?: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      photoUrl?: string;
+      method?: 'account' | 'whatsapp' | 'google';
+    }
+  ) => Promise<void> | void;
   onGoogleLogin: (role: UserRole) => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -75,6 +48,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   isLoggedIn,
   authSession,
   isFirebaseAdmin,
+  authBlockNotice = '',
+  onClearBlockNotice,
   onNavigate,
   onAuthSuccess,
   onGoogleLogin,
@@ -88,15 +63,17 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [whatsappMode, setWhatsappMode] = useState(false);
   const [waName, setWaName] = useState('');
   const [waPhone, setWaPhone] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    onClearBlockNotice?.();
 
     const cleanIdentifier = email.trim();
     if (mode === 'signup') {
@@ -110,19 +87,32 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
         );
         return;
       }
-      saveAccount({
-        name: cleanName,
-        email: cleanIdentifier,
-        phone: cleanPhone,
-        password,
-        role: selectedRole,
-      });
-      onAuthSuccess(selectedRole, {
-        name: cleanName,
-        email: cleanIdentifier,
-        phone: cleanPhone,
-        method: 'account',
-      });
+      setSubmitting(true);
+      try {
+        await onAuthSuccess(selectedRole, {
+          name: cleanName,
+          email: cleanIdentifier,
+          phone: cleanPhone,
+          method: 'account',
+        });
+        saveRegisteredAccount({
+          name: cleanName,
+          email: cleanIdentifier,
+          phone: cleanPhone,
+          password,
+          role: selectedRole,
+        });
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : isHi
+              ? 'खाता बनाने में समस्या आई।'
+              : 'Could not create account.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -131,7 +121,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
       return;
     }
 
-    const accounts = loadAccounts();
+    const accounts = loadRegisteredAccounts();
     const cleanDigits = cleanIdentifier.replace(/\D/g, '').slice(-10);
     const matched = accounts.find(
       (a) =>
@@ -157,16 +147,31 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
       return;
     }
 
-    onAuthSuccess(selectedRole || matched.role, {
-      name: matched.name,
-      email: matched.email,
-      phone: matched.phone,
-      method: 'account',
-    });
+    setSubmitting(true);
+    try {
+      await onAuthSuccess(selectedRole || matched.role, {
+        name: matched.name,
+        email: matched.email,
+        phone: matched.phone,
+        photoUrl: matched.photoUrl,
+        method: 'account',
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'लॉगिन पूरा नहीं हो सका।'
+            : 'Could not sign in.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleGoogleClick = async () => {
     setErrorMsg('');
+    onClearBlockNotice?.();
     setGoogleBusy(true);
     try {
       await onGoogleLogin(selectedRole);
@@ -183,9 +188,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
     }
   };
 
-  const handleWhatsAppLogin = (e: React.FormEvent) => {
+  const handleWhatsAppLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    onClearBlockNotice?.();
     const digits = waPhone.replace(/\D/g, '').slice(-10);
     if (!waName.trim() || digits.length < 10) {
       setErrorMsg(
@@ -195,12 +201,25 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
       );
       return;
     }
-    onAuthSuccess(selectedRole, {
-      name: waName.trim(),
-      phone: digits,
-      email: `${digits}@student.gyandhara.in`,
-      method: 'account',
-    });
+    setSubmitting(true);
+    try {
+      await onAuthSuccess(selectedRole, {
+        name: waName.trim(),
+        phone: digits,
+        email: `${digits}@student.gyandhara.in`,
+        method: 'whatsapp',
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'लॉगिन पूरा नहीं हो सका।'
+            : 'Could not sign in.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleLogoutClick = async () => {
@@ -381,9 +400,9 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
               ))}
             </div>
 
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed">
-                {errorMsg}
+            {(errorMsg || authBlockNotice) && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold leading-relaxed">
+                {errorMsg || authBlockNotice}
               </div>
             )}
 
@@ -427,9 +446,16 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-3 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-md transition-colors cursor-pointer"
+                  disabled={submitting}
+                  className="w-full py-3 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-md transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  {isHi ? 'मोबाइल से आगे बढ़ें' : 'Continue with Mobile'}
+                  {submitting
+                    ? isHi
+                      ? 'जाँच हो रही है...'
+                      : 'Checking...'
+                    : isHi
+                      ? 'मोबाइल से आगे बढ़ें'
+                      : 'Continue with Mobile'}
                 </button>
               </form>
             ) : (
@@ -493,9 +519,20 @@ export const AuthPages: React.FC<AuthPagesProps> = ({
 
                 <button
                   type="submit"
-                  className="w-full py-3 text-sm font-bold text-white bg-gradient-to-r from-[#28157A] via-[#3B21A8] to-[#5B21B6] rounded-xl shadow-md hover:opacity-95 transition-opacity cursor-pointer"
+                  disabled={submitting}
+                  className="w-full py-3 text-sm font-bold text-white bg-gradient-to-r from-[#28157A] via-[#3B21A8] to-[#5B21B6] rounded-xl shadow-md hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
                 >
-                  {mode === 'login' ? (isHi ? 'लॉगिन करें (Login)' : 'Login') : isHi ? 'नया खाता बनाएं (Sign Up)' : 'Sign Up'}
+                  {submitting
+                    ? isHi
+                      ? 'कृपया प्रतीक्षा करें...'
+                      : 'Please wait...'
+                    : mode === 'login'
+                      ? isHi
+                        ? 'लॉगिन करें (Login)'
+                        : 'Login'
+                      : isHi
+                        ? 'नया खाता बनाएं (Sign Up)'
+                        : 'Sign Up'}
                 </button>
               </form>
             )}

@@ -31,15 +31,18 @@ import {
   cloudDeleteDoc,
   cloudReplaceCollection,
   cloudUpsertDoc,
+  deserializeLoginUser,
   deserializeStudyNote,
   pushFullDatasetToCloud,
   safeId,
   serializeAppSettings,
+  serializeBlockedIdentity,
   serializeCourse,
   serializeExamResult,
   serializeHeroSlide,
   serializeHomeworkItem,
   serializeLiveSession,
+  serializeLoginUser,
   serializeManagedUser,
   serializeMcqQuestion,
   serializeNoticeItem,
@@ -102,6 +105,7 @@ import {
   HomeworkItem,
   LanguageMode,
   LiveSession,
+  LoginUserRecord,
   ManagedUser,
   McqQuestion,
   NoticeItem,
@@ -117,9 +121,29 @@ import {
   TopperPosterSlide,
   UserRole,
 } from './types/academy';
+import {
+  buildBlockedIdentityKeys,
+  getDeviceHint,
+  isSameLoginUser,
+  removeRegisteredAccount,
+  updateRegisteredAccountPhoto,
+} from './utils/userDirectory';
 
 const APP_DATA_STORAGE_KEY = 'gd_app_data_v1';
 const AUTH_SESSION_STORAGE_KEY = 'gd_auth_session_v1';
+const LOGIN_USERS_STORAGE_KEY = 'gd_login_users_v1';
+
+function loadSavedLoginUsers(): LoginUserRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(LOGIN_USERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LoginUserRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 const DEFAULT_AUTH_SESSION: AuthSession = {
   isLoggedIn: false,
@@ -248,11 +272,23 @@ export default function App() {
   const [authorizedCoAdmins, setAuthorizedCoAdmins] = useState<
     Array<{ uid: string; email: string; addedBy: string }>
   >([]);
+  const [loginUsers, setLoginUsers] = useState<LoginUserRecord[]>(() => loadSavedLoginUsers());
+  const [authBlockNotice, setAuthBlockNotice] = useState('');
 
   const cloudSeededRef = useRef(false);
   const isFirebaseAdminRef = useRef(false);
   const autoSeededOnceRef = useRef(false);
   const unsyncedLocalCountRef = useRef(0);
+  const loginUsersRef = useRef<LoginUserRecord[]>(loginUsers);
+
+  useEffect(() => {
+    loginUsersRef.current = loginUsers;
+    try {
+      localStorage.setItem(LOGIN_USERS_STORAGE_KEY, JSON.stringify(loginUsers));
+    } catch {
+      // ignore storage errors
+    }
+  }, [loginUsers]);
 
   useEffect(() => {
     cloudSeededRef.current = cloudSeeded;
@@ -278,9 +314,129 @@ export default function App() {
     }
   }, [authSession]);
 
+  const checkIdentityBlocked = async (identity: {
+    uid?: string;
+    email?: string;
+    phone?: string;
+  }): Promise<{ blocked: boolean; reason?: string }> => {
+    if (isPrimaryAdminEmail(identity.email)) {
+      return { blocked: false };
+    }
+    const localMatch = loginUsersRef.current.find((u) => isSameLoginUser(u, identity));
+    if (localMatch?.status === 'blocked') {
+      return { blocked: true, reason: localMatch.blockedReason };
+    }
+    if (identity.uid && auth.currentUser?.uid === identity.uid) {
+      try {
+        const snap = await getDoc(doc(db, 'login_users', safeId(identity.uid, 'lusr')));
+        if (snap.exists() && snap.data()?.status === 'blocked') {
+          return {
+            blocked: true,
+            reason:
+              typeof snap.data()?.blockedReason === 'string'
+                ? snap.data()?.blockedReason
+                : undefined,
+          };
+        }
+      } catch {
+        // ignore network errors
+      }
+    }
+    try {
+      const keys = await buildBlockedIdentityKeys(identity);
+      for (const key of keys) {
+        const blkSnap = await getDoc(doc(db, 'blocked_identities', key));
+        if (blkSnap.exists() && blkSnap.data()?.blocked === true) {
+          return {
+            blocked: true,
+            reason:
+              typeof blkSnap.data()?.reason === 'string'
+                ? blkSnap.data()?.reason
+                : undefined,
+          };
+        }
+      }
+    } catch {
+      // ignore offline checks
+    }
+    return { blocked: false };
+  };
+
+  const recordLoginUser = (
+    params: {
+      uid?: string;
+      name: string;
+      email: string;
+      phone?: string;
+      role: UserRole;
+      loginMethod: 'google' | 'account' | 'whatsapp';
+      photoUrl?: string;
+      batch?: string;
+      rollNumber?: string;
+      incrementCount?: boolean;
+    },
+    syncSelfToCloud = false
+  ): LoginUserRecord => {
+    const now = new Date().toISOString();
+    const cleanEmail = (params.email || '').trim();
+    const cleanPhone = (params.phone || '').replace(/\D/g, '').slice(-10);
+    const existing = loginUsersRef.current.find((u) =>
+      isSameLoginUser(u, { uid: params.uid, email: cleanEmail, phone: cleanPhone })
+    );
+    const id = params.uid
+      ? safeId(params.uid, 'lusr')
+      : existing?.id ||
+        safeId(`acct_${cleanPhone || cleanEmail.toLowerCase() || Date.now()}`, 'acct');
+
+    const nextRecord: LoginUserRecord = {
+      id,
+      uid: params.uid || existing?.uid,
+      name: params.name.trim() || existing?.name || 'Student',
+      email: cleanEmail || existing?.email || '',
+      phone: cleanPhone || existing?.phone || '',
+      role: params.role,
+      loginMethod: params.loginMethod,
+      photoUrl:
+        params.photoUrl !== undefined
+          ? params.photoUrl
+          : existing?.photoUrl,
+      batch: params.batch || existing?.batch || profile.batchName,
+      rollNumber: params.rollNumber || existing?.rollNumber || profile.rollNumber,
+      status: existing?.status === 'blocked' ? 'blocked' : 'active',
+      blockedReason: existing?.blockedReason,
+      firstLoginAt: existing?.firstLoginAt || now,
+      lastLoginAt: params.incrementCount ? now : existing?.lastLoginAt || now,
+      loginCount: (existing?.loginCount || 0) + (params.incrementCount || !existing ? 1 : 0),
+      deviceHint: getDeviceHint(),
+    };
+
+    const nextList = [
+      nextRecord,
+      ...loginUsersRef.current.filter((u) => u.id !== nextRecord.id),
+    ].sort((a, b) => b.lastLoginAt.localeCompare(a.lastLoginAt));
+    loginUsersRef.current = nextList;
+    setLoginUsers(nextList);
+
+    if (
+      (syncSelfToCloud && auth.currentUser && nextRecord.uid === auth.currentUser.uid) ||
+      isFirebaseAdminRef.current
+    ) {
+      void setDoc(doc(db, 'login_users', nextRecord.id), serializeLoginUser(nextRecord)).catch(
+        () => {}
+      );
+    }
+
+    return nextRecord;
+  };
+
   // 1. Track Firebase Auth & Admin status and sync active Google session
   useEffect(() => {
+    let activeDocUnsub: (() => void) | null = null;
     const unsub = onAuthStateChanged(auth, async (user) => {
+      if (activeDocUnsub) {
+        activeDocUnsub();
+        activeDocUnsub = null;
+      }
       setFirebaseUser(user);
       if (!user) {
         setIsFirebaseAdmin(false);
@@ -302,33 +458,128 @@ export default function App() {
           allowed = false;
         }
       }
+
+      if (!isPrimary) {
+        const blk = await checkIdentityBlocked({
+          uid: user.uid,
+          email: user.email || '',
+        });
+        if (blk.blocked) {
+          await signOut(auth).catch(() => {});
+          setIsFirebaseAdmin(false);
+          setIsPrimaryFirebaseAdmin(false);
+          setAuthSession({ ...DEFAULT_AUTH_SESSION });
+          setAuthBlockNotice(
+            lang === 'hi'
+              ? `आपका खाता एडमिन द्वारा ब्लॉक कर दिया गया है${blk.reason ? ` (${blk.reason})` : ''}।`
+              : `Your account has been blocked by the Admin${blk.reason ? ` (${blk.reason})` : ''}.`
+          );
+          setAuthReady(true);
+          return;
+        }
+      }
+
       setIsFirebaseAdmin(allowed);
       if (allowed) {
         setCloudSyncWarning('');
         setAdminUnlocked(true);
         setRole('admin');
       }
+
+      let cloudPhoto: string | undefined;
+      try {
+        const userDocSnap = await getDoc(doc(db, 'login_users', safeId(user.uid, 'lusr')));
+        if (userDocSnap.exists()) {
+          const data = userDocSnap.data();
+          if (typeof data?.photoUrl === 'string' && data.photoUrl) {
+            cloudPhoto = data.photoUrl;
+          }
+        }
+      } catch {
+        // ignore read error
+      }
+
+      const existingLocal = loginUsersRef.current.find((u) =>
+        isSameLoginUser(u, { uid: user.uid, email: user.email || '' })
+      );
+      const effectivePhoto =
+        profile.photoUrl ||
+        existingLocal?.photoUrl ||
+        cloudPhoto ||
+        authSession.photoUrl ||
+        user.photoURL ||
+        undefined;
+
+      const resolvedRole: UserRole = allowed
+        ? 'admin'
+        : authSession.role === 'teacher'
+          ? 'teacher'
+          : 'student';
+
       setAuthSession((prev) => ({
         isLoggedIn: true,
         method: 'google',
-        role: allowed ? 'admin' : prev.role === 'teacher' ? 'teacher' : 'student',
+        role: resolvedRole,
         name: user.displayName || prev.name || 'Student',
         email: user.email || prev.email || '',
         phone: prev.phone,
-        photoUrl: user.photoURL || prev.photoUrl,
+        photoUrl: effectivePhoto,
         uid: user.uid,
         loggedInAt: prev.loggedInAt || new Date().toISOString(),
       }));
-      if (user.displayName || user.email) {
+      if (user.displayName || user.email || effectivePhoto) {
         setProfile((prev) => ({
           ...prev,
           name: user.displayName || prev.name,
           email: user.email || prev.email,
+          photoUrl: prev.photoUrl || effectivePhoto,
         }));
       }
+
+      recordLoginUser(
+        {
+          uid: user.uid,
+          name: user.displayName || existingLocal?.name || 'Student',
+          email: user.email || existingLocal?.email || '',
+          phone: existingLocal?.phone || '',
+          role: resolvedRole,
+          loginMethod: 'google',
+          photoUrl: effectivePhoto,
+          incrementCount: !existingLocal,
+        },
+        true
+      );
+
+      if (!isPrimary) {
+        activeDocUnsub = onSnapshot(
+          doc(db, 'login_users', safeId(user.uid, 'lusr')),
+          (snap) => {
+            if (snap.exists() && snap.data()?.status === 'blocked') {
+              const reason =
+                typeof snap.data()?.blockedReason === 'string'
+                  ? snap.data()?.blockedReason
+                  : '';
+              void signOut(auth).catch(() => {});
+              setAuthSession({ ...DEFAULT_AUTH_SESSION });
+              setRole('student');
+              setAuthBlockNotice(
+                lang === 'hi'
+                  ? `आपका खाता एडमिन द्वारा ब्लॉक कर दिया गया है${reason ? ` (${reason})` : ''}।`
+                  : `Your account was blocked by the Admin${reason ? ` (${reason})` : ''}.`
+              );
+              setRoute('login');
+            }
+          },
+          () => {}
+        );
+      }
+
       setAuthReady(true);
     });
-    return () => unsub();
+    return () => {
+      if (activeDocUnsub) activeDocUnsub();
+      unsub();
+    };
   }, []);
 
   // 2. Public Real-Time Firestore Listeners (runs on EVERY browser automatically!)
@@ -478,6 +729,27 @@ export default function App() {
           (err) => console.error('Firestore admins listener error:', err)
         )
       );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'login_users'),
+          (snap) => {
+            if (snap.empty) return;
+            const cloudUsers = snap.docs.map((d) =>
+              deserializeLoginUser(d.data() as Record<string, unknown>)
+            );
+            setLoginUsers((prev) => {
+              const map = new Map(prev.map((u) => [u.id, u]));
+              cloudUsers.forEach((cu) => {
+                map.set(cu.id, cu);
+              });
+              return Array.from(map.values()).sort((a, b) =>
+                b.lastLoginAt.localeCompare(a.lastLoginAt)
+              );
+            });
+          },
+          (err) => console.error('Firestore login_users listener error:', err)
+        )
+      );
     } else {
       unsubs.push(
         onSnapshot(
@@ -517,6 +789,29 @@ export default function App() {
       unsubs.forEach((u) => u());
     };
   }, [authReady, firebaseUser, isPrimaryFirebaseAdmin]);
+
+  // Ensure local/account saved session is also verified against blocklist
+  useEffect(() => {
+    if (!authSession.isLoggedIn || authSession.method === 'google') return;
+    let cancelled = false;
+    void checkIdentityBlocked({
+      email: authSession.email,
+      phone: authSession.phone,
+    }).then((blk) => {
+      if (cancelled || !blk.blocked) return;
+      setAuthSession({ ...DEFAULT_AUTH_SESSION });
+      setRole('student');
+      setAuthBlockNotice(
+        lang === 'hi'
+          ? `आपका खाता एडमिन द्वारा ब्लॉक कर दिया गया है${blk.reason ? ` (${blk.reason})` : ''}।`
+          : `Your account has been blocked by the Admin${blk.reason ? ` (${blk.reason})` : ''}.`
+      );
+      setRoute('login');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession.isLoggedIn, authSession.method, authSession.email, authSession.phone, loginUsers]);
 
   // 4. First-time Cloud Database Seed when Admin connects with Google
   useEffect(() => {
@@ -642,31 +937,197 @@ export default function App() {
 
   const isLoggedIn = Boolean(authSession.isLoggedIn || firebaseUser);
 
-  const handleAuthSuccess = (
+  const handleAuthSuccess = async (
     nextRole: UserRole,
-    details?: { name?: string; email?: string; phone?: string; method?: 'account' | 'google' }
+    details?: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      photoUrl?: string;
+      method?: 'account' | 'whatsapp' | 'google';
+    }
   ) => {
     const nextName = details?.name?.trim() || profile.name;
     const nextEmail = details?.email?.trim() || profile.email;
     const nextPhone = details?.phone?.trim() || profile.phone;
+
+    const blk = await checkIdentityBlocked({
+      email: nextEmail,
+      phone: nextPhone,
+    });
+    if (blk.blocked) {
+      throw new Error(
+        lang === 'hi'
+          ? `आपका खाता एडमिन द्वारा ब्लॉक कर दिया गया है${blk.reason ? ` (${blk.reason})` : ''}। सहायता के लिए कोचिंग एडमिन से संपर्क करें।`
+          : `Your account has been blocked by the Admin${blk.reason ? ` (${blk.reason})` : ''}.`
+      );
+    }
+
+    const existingUser = loginUsersRef.current.find((u) =>
+      isSameLoginUser(u, { email: nextEmail, phone: nextPhone })
+    );
+    const nextPhoto = details?.photoUrl || existingUser?.photoUrl || profile.photoUrl;
+
+    setAuthBlockNotice('');
     setRole(nextRole);
     setProfile((prev) => ({
       ...prev,
       name: nextName,
       email: nextEmail,
       phone: nextPhone,
+      photoUrl: nextPhoto,
     }));
     setAuthSession({
       isLoggedIn: true,
-      method: details?.method || 'account',
+      method: details?.method === 'google' ? 'google' : 'account',
       role: nextRole,
       name: nextName,
       email: nextEmail,
       phone: nextPhone,
+      photoUrl: nextPhoto,
       loggedInAt: new Date().toISOString(),
     });
+
+    recordLoginUser({
+      name: nextName,
+      email: nextEmail,
+      phone: nextPhone,
+      role: nextRole,
+      loginMethod: details?.method === 'whatsapp' ? 'whatsapp' : 'account',
+      photoUrl: nextPhoto,
+      incrementCount: true,
+    });
+
     if (nextRole === 'teacher') navigate('teacher');
     else navigate('dashboard');
+  };
+
+  const handleUpdateStudentPhoto = (photoUrl: string | undefined) => {
+    setProfile((prev) => ({ ...prev, photoUrl }));
+    setAuthSession((prev) => (prev.isLoggedIn ? { ...prev, photoUrl } : prev));
+    const targetEmail = authSession.isLoggedIn ? authSession.email : profile.email;
+    const targetPhone = authSession.isLoggedIn ? authSession.phone : profile.phone;
+    updateRegisteredAccountPhoto(targetEmail, targetPhone, photoUrl);
+
+    const matched = loginUsersRef.current.find((u) =>
+      isSameLoginUser(u, {
+        uid: firebaseUser?.uid || authSession.uid,
+        email: targetEmail,
+        phone: targetPhone,
+      })
+    );
+
+    if (matched) {
+      const updatedUser: LoginUserRecord = { ...matched, photoUrl };
+      const nextList = loginUsersRef.current.map((u) =>
+        u.id === updatedUser.id ? updatedUser : u
+      );
+      loginUsersRef.current = nextList;
+      setLoginUsers(nextList);
+
+      if (
+        (auth.currentUser && updatedUser.uid === auth.currentUser.uid) ||
+        isFirebaseAdminRef.current
+      ) {
+        void setDoc(
+          doc(db, 'login_users', updatedUser.id),
+          serializeLoginUser(updatedUser)
+        ).catch(() => {});
+      }
+    } else if (isLoggedIn) {
+      recordLoginUser(
+        {
+          uid: firebaseUser?.uid || authSession.uid,
+          name: authSession.name || profile.name,
+          email: targetEmail || '',
+          phone: targetPhone || '',
+          role: authSession.role || role,
+          loginMethod: authSession.method === 'google' ? 'google' : 'account',
+          photoUrl,
+          incrementCount: false,
+        },
+        true
+      );
+    }
+  };
+
+  const handleToggleBlockLoginUser = async (target: LoginUserRecord, reason?: string) => {
+    const willBlock = target.status !== 'blocked';
+    const nextRecord: LoginUserRecord = {
+      ...target,
+      status: willBlock ? 'blocked' : 'active',
+      blockedReason: willBlock ? reason || 'Admin द्वारा ब्लॉक किया गया' : undefined,
+    };
+
+    const nextList = loginUsersRef.current.map((u) =>
+      u.id === target.id ? nextRecord : u
+    );
+    loginUsersRef.current = nextList;
+    setLoginUsers(nextList);
+
+    if (isFirebaseAdminRef.current) {
+      try {
+        await cloudUpsertDoc('login_users', nextRecord.id, serializeLoginUser(nextRecord));
+        const keys = await buildBlockedIdentityKeys(target);
+        await Promise.all(
+          keys.map((key) =>
+            willBlock
+              ? cloudUpsertDoc(
+                  'blocked_identities',
+                  key,
+                  serializeBlockedIdentity(key, nextRecord.blockedReason)
+                )
+              : cloudDeleteDoc('blocked_identities', key)
+          )
+        );
+      } catch (err) {
+        console.error('Failed to sync user block status:', err);
+      }
+    }
+
+    if (
+      willBlock &&
+      authSession.isLoggedIn &&
+      !isPrimaryAdminEmail(authSession.email) &&
+      isSameLoginUser(target, {
+        uid: authSession.uid,
+        email: authSession.email,
+        phone: authSession.phone,
+      })
+    ) {
+      setAuthSession({ ...DEFAULT_AUTH_SESSION });
+      setRole('student');
+    }
+  };
+
+  const handleDeleteLoginUser = async (target: LoginUserRecord) => {
+    const nextList = loginUsersRef.current.filter((u) => u.id !== target.id);
+    loginUsersRef.current = nextList;
+    setLoginUsers(nextList);
+    removeRegisteredAccount(target.email, target.phone);
+
+    if (isFirebaseAdminRef.current) {
+      try {
+        await cloudDeleteDoc('login_users', target.id);
+        const keys = await buildBlockedIdentityKeys(target);
+        await Promise.all(keys.map((key) => cloudDeleteDoc('blocked_identities', key)));
+      } catch (err) {
+        console.error('Failed to delete user record:', err);
+      }
+    }
+
+    if (
+      authSession.isLoggedIn &&
+      !isPrimaryAdminEmail(authSession.email) &&
+      isSameLoginUser(target, {
+        uid: authSession.uid,
+        email: authSession.email,
+        phone: authSession.phone,
+      })
+    ) {
+      setAuthSession({ ...DEFAULT_AUTH_SESSION });
+      setRole('student');
+    }
   };
 
   const handleLogout = async () => {
@@ -725,6 +1186,21 @@ export default function App() {
           allowed = false;
         }
       }
+      if (!isPrimary) {
+        const blk = await checkIdentityBlocked({
+          uid: u.uid,
+          email: u.email || '',
+        });
+        if (blk.blocked) {
+          await signOut(auth).catch(() => {});
+          throw new Error(
+            lang === 'hi'
+              ? `आपका खाता एडमिन द्वारा ब्लॉक कर दिया गया है${blk.reason ? ` (${blk.reason})` : ''}। सहायता के लिए कोचिंग एडमिन से संपर्क करें।`
+              : `Your account has been blocked by the Admin${blk.reason ? ` (${blk.reason})` : ''}.`
+          );
+        }
+      }
+
       setIsPrimaryFirebaseAdmin(isPrimary);
       isFirebaseAdminRef.current = allowed;
       setIsFirebaseAdmin(allowed);
@@ -732,12 +1208,19 @@ export default function App() {
       const finalRole: UserRole = allowed ? 'admin' : targetRole === 'teacher' ? 'teacher' : 'student';
       const displayName = u.displayName || profile.name;
       const userEmail = u.email || profile.email;
+      const existingLocal = loginUsersRef.current.find((lu) =>
+        isSameLoginUser(lu, { uid: u.uid, email: userEmail })
+      );
+      const effectivePhoto =
+        profile.photoUrl || existingLocal?.photoUrl || u.photoURL || undefined;
 
+      setAuthBlockNotice('');
       setRole(finalRole);
       setProfile((prev) => ({
         ...prev,
         name: displayName,
         email: userEmail,
+        photoUrl: prev.photoUrl || effectivePhoto,
       }));
       setAuthSession({
         isLoggedIn: true,
@@ -745,10 +1228,24 @@ export default function App() {
         role: finalRole,
         name: displayName,
         email: userEmail,
-        photoUrl: u.photoURL || undefined,
+        photoUrl: effectivePhoto,
         uid: u.uid,
         loggedInAt: new Date().toISOString(),
       });
+
+      recordLoginUser(
+        {
+          uid: u.uid,
+          name: displayName,
+          email: userEmail,
+          phone: existingLocal?.phone || profile.phone || '',
+          role: finalRole,
+          loginMethod: 'google',
+          photoUrl: effectivePhoto,
+          incrementCount: true,
+        },
+        true
+      );
 
       if (allowed) {
         setCloudSyncWarning('');
@@ -818,7 +1315,7 @@ export default function App() {
       } else if (rawMsg.toLowerCase().includes('permission') || rawMsg.includes('PERMISSION_DENIED')) {
         setCloudSyncWarning(
           lang === 'hi'
-            ? 'क्लाउड अनुमति अस्वीकार हुई — कृपया अधिकृत Gmail (abhaykumaryadav16102005@gmail.com या abhaykumar21022008@gmail.com) से Google Sync करें।'
+            ? 'क्लाउड अनुमति अस्वीकार हुई — कृपया अधिकृत Gmail (abhaykumar21022008@gmail.com) से Google Sync करें।'
             : 'Cloud write denied — please sign in with an authorized Admin Gmail account.'
         );
       } else {
@@ -1682,6 +2179,10 @@ export default function App() {
     authorizedCoAdmins,
     onAuthorizeCoAdmin: handleAuthorizeCoAdmin,
     onRevokeCoAdmin: handleRevokeCoAdmin,
+    loginUsers,
+    primaryAdminEmail: PRIMARY_ADMIN_EMAIL,
+    onToggleBlockLoginUser: handleToggleBlockLoginUser,
+    onDeleteLoginUser: handleDeleteLoginUser,
   };
 
   // Auth routes render standalone full-screen curved royal indigo design
@@ -1693,6 +2194,8 @@ export default function App() {
         isLoggedIn={isLoggedIn}
         authSession={authSession}
         isFirebaseAdmin={isFirebaseAdmin}
+        authBlockNotice={authBlockNotice}
+        onClearBlockNotice={() => setAuthBlockNotice('')}
         onNavigate={navigate}
         onAuthSuccess={handleAuthSuccess}
         onGoogleLogin={handleGoogleLogin}
@@ -1771,6 +2274,7 @@ export default function App() {
           homework={homework}
           results={results}
           notices={notices}
+          onUpdatePhoto={handleUpdateStudentPhoto}
           onNavigate={navigate}
         />
       )}
@@ -1874,6 +2378,7 @@ export default function App() {
           courses={courses}
           payments={payments}
           onUpdateProfile={setProfile}
+          onUpdatePhoto={handleUpdateStudentPhoto}
           onNavigate={navigate}
           onLogout={handleLogout}
         />

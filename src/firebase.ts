@@ -10,7 +10,6 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const PRIMARY_ADMIN_EMAILS = [
-  'abhaykumaryadav16102005@gmail.com',
   'abhaykumar21022008@gmail.com',
 ] as const;
 
